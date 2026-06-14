@@ -108,6 +108,24 @@ def _render_review_md(step_name, summary, bom_items, caveats):
             if s.get("cannot_judge"):
                 L.append(f"> *Cannot judge from this file:* {', '.join(s['cannot_judge'])}.")
             L.append("")
+
+    # Analysis Quality — the verdict on whether this file can be reviewed at all.
+    # Placed before the Executive Summary so an engineer sees "is this even
+    # reviewable?" before reading any numbers.
+    st = summary.get("assessment")
+    if st:
+        L.append("## Analysis Quality")
+        L.append("")
+        L.append(f"- Status: **{st['status']}**")
+        if st.get("reason"):
+            L.append(f"- Reason: {st['reason']}")
+        if st.get("checks"):
+            L.append("")
+            for name, val in st["checks"].items():
+                mark = {"PASS": "PASS", "FAIL": "FAIL", "PARTIAL": "PARTIAL"}.get(val, val)
+                L.append(f"  - {name}: {mark}")
+        L.append("")
+
     L.append("## Executive Summary")
     L.append("")
     L.append(f"- Unique parts: {a.get('unique_parts', '?')}")
@@ -121,6 +139,8 @@ def _render_review_md(step_name, summary, bom_items, caveats):
         L.append("## Complexity")
         L.append("")
         L.append(f"- Level: **{comp.get('level', '?')}**")
+        if comp.get("reason"):
+            L.append(f"- Reason: {comp['reason']}")
         if comp.get("reasons"):
             L.append(f"- Drivers: {', '.join(comp['reasons'])}")
         L.append("")
@@ -129,8 +149,14 @@ def _render_review_md(step_name, summary, bom_items, caveats):
     if mix:
         L.append("## Manufacturing mix")
         L.append("")
+        total_inst = a.get("total_instances", 0)
+        classified = mix.get("custom_instances", 0) + mix.get("commercial_instances", 0)
+        scope = ""
+        if total_inst and classified < total_inst:
+            scope = (f" — *based on {classified} of {total_inst} classified instances; "
+                     f"{total_inst - classified} unclassified*")
         L.append(f"- Custom (in-house): {mix['custom_instances']} instances ({mix['custom_pct']}%)")
-        L.append(f"- Commercial / classified: {mix['commercial_instances']} instances ({mix['commercial_pct']}%)")
+        L.append(f"- Commercial / classified: {mix['commercial_instances']} instances ({mix['commercial_pct']}%){scope}")
         L.append("")
 
     vc = summary.get("vendor_concentration")
@@ -192,7 +218,14 @@ def _render_review_md(step_name, summary, bom_items, caveats):
         L.append("")
 
     risk = summary.get("risk")
-    if risk:
+    risk_na = summary.get("_risk_not_assessable")
+    if risk_na:
+        L.append("## Risk")
+        L.append("")
+        L.append("- Status: **Not Assessable**")
+        L.append(f"- Reason: {risk_na}")
+        L.append("")
+    elif risk:
         L.append("## Risk")
         L.append("")
         if isinstance(risk, dict):
@@ -312,23 +345,11 @@ def _executive_review(task, args):
     # Export Quality Signals (Review Quality Layer) — honest capability boundary:
     # what was seen, what wasn't, and which conclusions are therefore unsafe.
     # Separate from Format Intelligence (wrong-file) — this is right-file/lossy-export.
-    try:
-        import export_quality as EQ
-        eq_bom = dict(bom)
-        eq_bom["assembly_depth"] = _depth(nodes)
-        # Names with CJK chars came through the \X2\ Unicode decoder.
-        decoded_any = any(
-            any('\u4e00' <= ch <= '\u9fff' for ch in (it.get("name") or ""))
-            for it in bom.get("items", []))
-        export_signals = EQ.assess(eq_bom, decoded_any=decoded_any)
-    except Exception:
-        export_signals = []
-    if export_signals:
-        summary["export_quality"] = export_signals
-        # keep the headline-level flag for backward compat / md banner
-        for s in export_signals:
-            if s["signal"] == "geometry_only_export":
-                summary["geometry_only_export"] = s["seen"]
+    # (Export Quality Signals computed AFTER classification — see below, so the
+    # classification-coverage signal can use the classified instance count.)
+    eq_decoded_any = any(
+        any('\u4e00' <= ch <= '\u9fff' for ch in (it.get("name") or ""))
+        for it in bom.get("items", []))
 
     # mechanism / vendor / category — reuse the free engines on extracted components
     mech = free_fea.DISPATCH["mechanism_detect"]({"components": components})
@@ -392,6 +413,34 @@ def _executive_review(task, args):
     summary["complexity"] = {"level": level, "reasons": reasons,
                              "basis": "transparent thresholds on instances, part variety, depth, subsystems"}
 
+    # --- Export Quality Signals + Assessment Status (Review Quality Layer) ---
+    # Now that classification is known, run all export-quality signals (incl.
+    # classification coverage), derive a single PASS/PARTIAL/BLOCKED verdict, and
+    # — critically — when BLOCKED, mark complexity/risk/mix as Not Assessable
+    # instead of printing a misleading Low / 100 that contradicts the banner.
+    try:
+        import export_quality as EQ
+        eq_bom = dict(bom); eq_bom["assembly_depth"] = depth
+        export_signals = EQ.assess(eq_bom, decoded_any=eq_decoded_any,
+                                   classified_instances=classified)
+        status = EQ.assessment_status(export_signals)
+    except Exception:
+        export_signals, status = [], {"status": "PASS", "reason": "",
+                                      "checks": {}, "not_assessable": []}
+    if export_signals:
+        summary["export_quality"] = export_signals
+        for s in export_signals:
+            if s["signal"] == "geometry_only_export":
+                summary["geometry_only_export"] = s["seen"]
+    summary["assessment"] = status
+
+    if status["status"] == "BLOCKED":
+        na = "Not Assessable"
+        nr = status["reason"]
+        summary["complexity"] = {"level": na, "reason": nr}
+        summary["_risk_not_assessable"] = nr
+        summary.pop("manufacturing_mix", None)
+
     # Vendor concentration: how much of the assembly is identifiable commercial brands.
     if ven.get("status") == "ok":
         vrows = ven["results"].get("vendors", [])
@@ -420,6 +469,24 @@ def _executive_review(task, args):
     fres = free_fea.DISPATCH["findings"]({"signals": fsignals})
     if fres.get("status") == "ok":
         summary["findings"] = fres["results"]
+
+    # Review Quality Finding — fact/evidence/impact only (no recommendation; Pro).
+    # Surfaces when classification coverage is low so the manufacturing-mix /
+    # category numbers are never read as whole-assembly statements.
+    cov_sig = next((s for s in export_signals if s["signal"] == "unknown_part_ratio"), None)
+    if cov_sig:
+        rq = {
+            "type": "review_quality",
+            "finding": f"Classification coverage is low ({cov_sig['seen']['coverage_pct']}%)",
+            "evidence": (f"{cov_sig['seen']['classified_instances']} of "
+                         f"{cov_sig['seen']['total_instances']} instances classified; "
+                         f"{cov_sig['seen']['total_instances'] - cov_sig['seen']['classified_instances']} unclassified"),
+            "impact": ("Manufacturing-mix and category statistics describe only the "
+                       "classified subset, not the full assembly."),
+            "severity": "Review Quality",
+        }
+        fb = summary.setdefault("findings", {"findings": []})
+        fb.setdefault("findings", []).insert(0, rq)
 
     # Output goes next to the STEP, in a predictable folder, so the user (and the
     # agent) can always find it — instead of a temp dir the agent picks and then

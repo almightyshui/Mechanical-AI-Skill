@@ -3,6 +3,47 @@
 All notable changes to the Community Edition are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.7.5] - 2026-06-14
+
+Theme: **Analysis Quality Review** — the skill now states, up front, whether a
+file can be reviewed at all, and refuses to print conclusions it cannot stand
+behind. This closes the contradiction field-testing exposed (a blocked file that
+warned "cannot judge complexity/risk" while still printing "Complexity: Low /
+Risk: 100"). The product is now as much a STEP-quality reviewer as a mechanical
+reviewer — because export quality is where real users hit the wall first.
+
+### Added
+- **Assessment Status (PASS / PARTIAL / BLOCKED)** and a new **Analysis Quality**
+  section placed *before* the Executive Summary, with a per-check breakdown
+  (Assembly Structure / Part Identity / BOM Generation / Mechanism Detection /
+  Vendor Detection → PASS|PARTIAL|FAIL). An engineer sees "is this even
+  reviewable?" before reading any number.
+  - PASS — structure and names usable; conclusions sound.
+  - PARTIAL — analysable, but a quality signal scopes some conclusions.
+  - BLOCKED — a structural signal removes the basis for review entirely.
+- **Not Assessable gating**: when a file is BLOCKED (e.g. geometry-only export),
+  Complexity and Risk now render `Status: Not Assessable` + reason, instead of a
+  misleading Low / 100 that contradicts the banner. Manufacturing-mix is dropped
+  rather than shown on a flattened solid.
+- **`unknown_part_ratio` signal** (Review Quality Signals): when classification
+  coverage is low, the report says so explicitly — e.g. "Classification coverage
+  17%: 36 of 212 instances classified, 176 not." This stops "100% commercial"
+  (computed over the classified subset) from reading as a whole-assembly claim.
+  Validated on the real belt conveyor (36/212 classified).
+- **Review Quality Finding**: a new finding class alongside the design findings,
+  reporting low coverage as fact / evidence / impact — no recommendation (stays
+  within the Community boundary).
+- Manufacturing-mix line now carries an inline scope note ("based on N of M
+  classified instances; K unclassified") so the percentage is never read as
+  whole-assembly even out of context.
+
+### Notes
+- BLOCKED files suppress redundant coverage/missing-name signals (everything is
+  already unjudgeable) to keep the banner clean.
+- These three checks — geometry_only_export (0.7.4), unknown_part_ratio (0.7.5),
+  and mechanism confidence (already present) — form the Geometry / Classification
+  / Detection quality gates targeted before 0.8.0 (DFA Signals).
+
 ## [0.7.4] - 2026-06-14
 
 Theme: **Export Quality & Conveyor Coverage** — not "Mechanism Library V2."

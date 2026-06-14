@@ -109,6 +109,38 @@ def missing_names(bom):
     return None
 
 
+def classification_coverage(bom, classified_instances):
+    """A large fraction of instances fell into no category => coverage is low.
+
+    The dangerous case the belt conveyor exposed: "100% commercial" computed over
+    only the classified subset (36 of 212) reads as a confident statement about
+    the whole assembly, when 176 instances were simply never classified. We say
+    the coverage explicitly so "100%" is never mistaken for "100% of everything".
+
+    classified_instances: how many instances landed in ANY category (custom or
+    commercial). Compared against total_instances.
+    """
+    total = bom.get("total_instances", 0)
+    if not total or classified_instances is None:
+        return None
+    unknown = max(0, total - classified_instances)
+    cov = round(100 * classified_instances / total)
+    if cov < 60:  # below 60% classified => statistics speak for a minority
+        return {
+            "signal": "unknown_part_ratio",
+            "severity": "warn" if cov < 40 else "info",
+            "seen": {"classified_instances": classified_instances, "total_instances": total,
+                     "coverage_pct": cov},
+            "not_seen": [f"{unknown} of {total} instances ({100 - cov}%) unclassified"],
+            "cannot_judge": ["manufacturing mix for the full assembly",
+                             "category statistics for the full assembly"],
+            "message": (f"Classification coverage {cov}%: {classified_instances} of {total} "
+                        f"instances classified, {unknown} not. Manufacturing-mix and category "
+                        f"statistics describe only the classified subset, not the whole assembly."),
+        }
+    return None
+
+
 def unicode_encoded_names(bom, decoded_any):
     """STEP carried ISO-10303-21 \\X2\\ Unicode names (e.g. Chinese exports).
 
@@ -132,13 +164,14 @@ def unicode_encoded_names(bom, decoded_any):
 # 120MB NX flattened export, 1 PRODUCT / 723 solids). The rest are wired but
 # conservative; v0.7.5 (Review Quality Signals) adds coverage-percentage signals
 # (vendor_coverage_low, category_coverage_low, unknown_part_pct).
-def assess(bom, decoded_any=False):
+def assess(bom, decoded_any=False, classified_instances=None):
     """Run all export-quality signals; return the list that fired (order = severity)."""
     signals = []
     for fn, args in (
         (geometry_only_export, (bom,)),
         (flat_bom_export, (bom,)),
         (missing_names, (bom,)),
+        (classification_coverage, (bom, classified_instances)),
         (unicode_encoded_names, (bom, decoded_any)),
     ):
         try:
@@ -147,6 +180,64 @@ def assess(bom, decoded_any=False):
             s = None
         if s:
             signals.append(s)
+    # If a structural signal already blocks the whole review, coverage/missing-name
+    # signals are redundant noise (everything is unjudgeable already) — drop them.
+    ids = {s["signal"] for s in signals}
+    if ids & _BLOCKING:
+        signals = [s for s in signals
+                   if s["signal"] in _BLOCKING or s["signal"] == "unicode_encoded_names"]
     # warns before infos
     signals.sort(key=lambda s: 0 if s["severity"] == "warn" else 1)
     return signals
+
+
+# --- Assessment Status: one honest verdict on whether this file can be reviewed ---
+# PASS    — structure present, names usable; downstream conclusions are sound.
+# PARTIAL — analysable, but a quality signal limits some conclusions (e.g. low
+#           classification coverage, many missing names) — numbers stand but are
+#           scoped, not whole-assembly.
+# BLOCKED — a structural signal removes the basis for review entirely
+#           (geometry_only_export / flat dump) — part/BOM/mechanism/risk are
+#           Not Assessable, and the report must say so instead of printing Low/100.
+_BLOCKING = {"geometry_only_export"}
+_PARTIAL = {"flat_bom_export", "missing_names", "unknown_part_ratio"}
+
+# Per-check status for the Analysis Quality table.
+_CHECKS = ["Assembly Structure", "Part Identity", "BOM Generation",
+           "Mechanism Detection", "Vendor Detection"]
+
+
+def assessment_status(signals):
+    """Derive overall PASS/PARTIAL/BLOCKED + per-check PASS/FAIL/PARTIAL from signals.
+
+    Returns {status, reason, checks: {name: PASS|FAIL|PARTIAL}, not_assessable: [...]}.
+    not_assessable lists the downstream conclusions that must be shown as
+    'Not Assessable' rather than printed with a misleading value.
+    """
+    ids = {s["signal"] for s in signals}
+    checks = {c: "PASS" for c in _CHECKS}
+    not_assessable = []
+    if ids & _BLOCKING:
+        status = "BLOCKED"
+        reason = "Assembly structure not preserved on export"
+        for c in _CHECKS:
+            checks[c] = "FAIL"
+        not_assessable = ["complexity", "risk", "manufacturing_mix",
+                          "part count", "BOM", "mechanism", "vendor mix"]
+    elif ids & _PARTIAL:
+        status = "PARTIAL"
+        if "unknown_part_ratio" in ids:
+            reason = "Low classification coverage; some statistics scoped to a subset"
+        elif "missing_names" in ids:
+            reason = "Many part names unresolved; name-driven detection limited"
+            checks["Part Identity"] = "PARTIAL"
+            checks["Vendor Detection"] = "PARTIAL"
+            checks["Mechanism Detection"] = "PARTIAL"
+        else:
+            reason = "Sub-assembly hierarchy not preserved"
+            checks["Assembly Structure"] = "PARTIAL"
+    else:
+        status = "PASS"
+        reason = "Structure and names usable; conclusions sound"
+    return {"status": status, "reason": reason, "checks": checks,
+            "not_assessable": not_assessable}
