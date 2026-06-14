@@ -1,0 +1,14 @@
+{
+  "description": "Worm gearbox exported with unresolved names. Must be PARTIAL with missing_names — NOT BLOCKED (no false geometry-only flag).",
+  "file_hint": "NMRV040 for NEMA34.step",
+  "assert": {
+    "assessment_status": "PARTIAL",
+    "signals_include": [
+      "missing_names"
+    ],
+    "signals_exclude": [
+      "geometry_only_export"
+    ]
+  },
+  "severity": "major"
+}

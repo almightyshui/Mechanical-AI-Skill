@@ -224,11 +224,11 @@ def is_step(path):
 
 
 def extract_components(path):
-    """[{name}] — de-duplicated PRODUCT names."""
+    """[{name}] — de-duplicated PRODUCT names (decoded + garble-sanitized)."""
     text = _read(path)
     out, seen = [], set()
     for m in re.finditer(r"PRODUCT\s*\(\s*'([^']*)'\s*,\s*'([^']*)'", text):
-        name = (m.group(2) or m.group(1) or "").strip()
+        name = _sanitize_name(_decode_step_string((m.group(2) or m.group(1) or "").strip()))
         if name and name not in seen:
             seen.add(name)
             out.append({"name": name})
@@ -278,6 +278,38 @@ def _decode_step_string(s):
     return s
 
 
+def _name_garble_ratio(s):
+    """Fraction of a string that is undecodable/replacement junk (0.0-1.0)."""
+    if not s:
+        return 0.0
+    junk = 0
+    for ch in s:
+        o = ord(ch)
+        if ch in "\ufffd?" or (0x80 <= o <= 0xBF) or o in (0xA1, 0xA8, 0xAC, 0xAE, 0xEC):
+            junk += 1
+    return junk / len(s)
+
+
+def _sanitize_name(s, threshold=0.30):
+    """If a name is mostly garble, keep readable ASCII head and mark the rest.
+
+    Preserves the leading printable-ASCII run (often a real drawing number) and
+    replaces the unreadable tail with a clear marker, so matching still works on
+    the readable part and the user sees honestly that the name was not fully
+    decodable rather than a wall of mojibake.
+    """
+    if not s or _name_garble_ratio(s) < threshold:
+        return s
+    head = []
+    for ch in s:
+        if 32 <= ord(ch) < 127:
+            head.append(ch)
+        else:
+            break
+    head = "".join(head).rstrip(" _-?")
+    return (head + " <name not decodable>") if head else "<name not decodable>"
+
+
 def _build_graph(text):
     """Parse PRODUCT, PD->product map, and NAUO parent/child PD links.
 
@@ -295,7 +327,7 @@ def _build_graph(text):
     # entity# -> product name, via  #id = PRODUCT ( 'id','name', ... )
     ent_product = {}
     for m in re.finditer(r"#(\d+)\s*=\s*PRODUCT\s*\(\s*'([^']*)'\s*,\s*'([^']*)'", text):
-        ent_product[m.group(1)] = _decode_step_string((m.group(3) or m.group(2) or "").strip())
+        ent_product[m.group(1)] = _sanitize_name(_decode_step_string((m.group(3) or m.group(2) or "").strip()))
 
     # formation entity# -> product name.
     # PRODUCT_DEFINITION_FORMATION[_WITH_SPECIFIED_SOURCE] ( 'id','desc', #product, ... )

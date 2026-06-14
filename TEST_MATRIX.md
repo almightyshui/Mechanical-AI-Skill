@@ -4,6 +4,12 @@ Regression coverage for the Community Edition. Every release should re-run these
 before publishing, so a rule change that fixes one assembly doesn't silently break
 another.
 
+> **Automated regression (v0.7.7+):** the manual matrix below is now backed by an
+> executable suite. Run `python3 tests/run_cases.py --cases-data <dir-of-steps>`
+> before any release. Each anchor file lives in `cases/<name>/expected.json` with
+> the invariants it must hold. Files not present are SKIPPED, so the suite runs in
+> CI without the private STEP corpus and stays strict wherever the files exist.
+
 ## Status legend
 - **PASS** — runs clean, output is sane and honest (no invented data, correct status/headline)
 - **PARTIAL** — runs, but a known limitation applies (noted)

@@ -1,0 +1,10 @@
+{
+  "description": "Toggle clamp fixture, 20 leaf parts, real structure. Must parse cleanly (PARTIAL) with no subassembly nodes leaking into the BOM as parts.",
+  "file_hint": "Fixture - 852 Automatic Clamping.STEP",
+  "assert": {
+    "assessment_status": "PARTIAL",
+    "unique_parts_min": 18,
+    "no_asm_node_in_bom": true
+  },
+  "severity": "major"
+}

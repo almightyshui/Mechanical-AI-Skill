@@ -3,6 +3,99 @@
 All notable changes to the Community Edition are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.7.8] - 2026-06-14
+
+Theme: **Reliability hardening (reviewer-driven)** — extends the Case Regression
+System with the two things a reviewer flagged as highest long-term value:
+severity tiers and false-positive tracking. For an Engineering-Honesty product,
+preventing *wrong* detections ("it's hallucinating") matters more than raising
+the detection rate ("it missed one").
+
+### Added — Case Regression v2
+- **Severity per case** (`critical` / `major` / `minor`). The runner reports
+  failures by tier and gates releases accordingly: any critical/major failure
+  blocks (`RELEASE BLOCKED`), minor failures warn only. "3 minor fails" and
+  "1 critical fail" are no longer the same event. AGV/F1 flattening = critical
+  (misleads the engineer); garble display = minor (cosmetic).
+- **False-positive tracking** (`must_not_contain`): a case can assert that
+  specific strings must NEVER appear in detected mechanisms/vendors/categories.
+  The F1-racer and AGV cases now forbid "Robot Arm"/"Gear Train", so the exact
+  hallucination fixed in 0.7.6 can never silently return when the mechanism
+  library is later expanded. Verified: re-injecting the bug trips a critical
+  FALSE POSITIVE failure and blocks release.
+
+### Added — Unknown Mining 2.0
+- `unknown_parts_report.md` (alongside `unknown_parts.csv`): the flat list is now
+  triaged into three actionable tiers —
+    - **Worth classifying**: model/brand-code shapes a real rule could match
+      (e.g. `E2B-…`, `HLQ16X50`, `MVFTN25`) — the high-ROI补库 targets.
+    - **Unclassifiable**: pure serial/sequence names (`PART234`, `SUB10`,
+      `AP.02`) no rule can match — accepted honestly, not chased.
+    - **Suspect encoding**: names the garble guard marked not-decodable.
+  Turns raw mining output into a ready-to-action补库 worklist.
+
+### Fixed
+- `extract_components` now applies the same decode + garble-sanitize as the BOM
+  path, so corrupt source names surface consistently (and land in the report's
+  "Suspect encoding" tier) instead of leaking raw mojibake into component lists.
+
+### Deferred (reviewer-aligned)
+- Review Stability metric and Known Limitations Library need cross-version
+  history → scheduled with the Review Dataset Dashboard (v0.7.9).
+- Mechanism Library V2 stays deferred to v0.8.0: the 19-file batch shows >80% of
+  real failures are Review-Quality / Coverage / Export, not mechanism blind spots.
+
+## [0.7.7] - 2026-06-14
+
+Theme: **Real-World Reliability Update** — the project crosses from "feature
+development" into "reliability engineering." Driven by a 19-file real industrial
+test batch (fixtures, gearboxes, conveyors, grippers, scissor lift, hydraulic
+press, etc.), the headline addition is not a new capability but a *regression
+safety net*: every file that ever exposed a bug or anchors a capability is now a
+permanent, executable test.
+
+### Added — Case Regression System (the new P0)
+- `cases/<name>/expected.json` — ground-truth invariants for each anchor file,
+  and `tests/run_cases.py`, a zero-dependency (stdlib-only) runner that executes
+  `review_summary` on the matching STEP and checks the assertions. Real files
+  stay outside the repo; point the runner at them with `--cases-data` (or
+  `MAI_CASES_DATA`). Files it can't locate are SKIPPED, not failed, so the suite
+  runs in CI without the private corpus and stays strict wherever files exist.
+- Initial cases lock in every fix from 0.7.4–0.7.6 so they can never silently
+  regress:
+    - `agv_flattened` — geometry-only export stays BLOCKED, emits no mechanism/
+      vendor/category (verified the suite FAILS if this fix is reverted).
+    - `f1_racer` — flattened single part stays BLOCKED, never reports a mechanism.
+    - `belt_conveyor` — Belt/Timing-Belt detected, vendors matched, coverage >0.
+    - `nmrv040_worm` — unresolved-name file is PARTIAL (missing_names), NOT a
+      false geometry-only BLOCK.
+    - `toggle_clamp` — clean parse, no subassembly node leaks into the BOM.
+    - `vacuum_gripper` — PARTIAL, garbled name sanitized, SMC+OMRON detected.
+
+### Added — Coverage expansion (evidence-based, from the real batch)
+- Vendors: **SMC** (`MDBB`/`MDB`/`HLQ`/`CDQ`/`MXH`), **OMRON** (`E2B-`/`E2E-`/
+  `E3Z-`), **MISUMI** (`CBM`/`CBSS`/`SWY`/`SFJ`), **LM / Linear Bearing**
+  (`LBFM`/`LM..UU`/`SBR`/`LMK`). Every pattern was validated against a real
+  part-name occurrence in the test files before being added — no speculative
+  families. Generic codes that would over-match (e.g. bare `MB32`) were
+  deliberately left out.
+
+### Fixed
+- **Garble guard**: some source CAD tools write malformed (internally
+  inconsistent multi-byte) name strings that no decoder can recover. Instead of
+  showing mojibake like `M09701-05-015-A_??è?[°′?ó...`, the readable
+  drawing-number head is kept and the unreadable tail is marked
+  `<name not decodable>`. Verified not to touch valid CJK names. This is the
+  honest behavior — say the name couldn't be read, don't display garbage.
+
+### Investigation notes (no code change)
+- Two suspected bugs from the batch did NOT reproduce on the real files and were
+  retracted: subassembly nodes do **not** leak into the BOM (clean 20-part parse
+  on the toggle clamp), and NMRV040 is correctly PARTIAL, not a BLOCKED
+  misjudgement. The no-space STEP syntax (`#N=PRODUCT_DEFINITION(...)`) parses
+  correctly. The Case Regression System now makes such claims checkable rather
+  than asserted.
+
 ## [0.7.6] - 2026-06-14
 
 Theme: **Review Trustworthiness** — a numeric, dimension-by-dimension answer to

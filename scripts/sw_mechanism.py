@@ -621,6 +621,33 @@ def _executive_review(task, args):
                         w.writerow([u["name"], u["qty"], src])
                 artifacts["unknown_parts_csv"] = cpath
                 summary["unknown_parts_count"] = len(unknown)
+
+                # Unknown Mining 2.0: a triaged markdown report so the补库
+                # workflow sees what's worth classifying vs genuinely unclassifiable
+                # vs a source-encoding problem — instead of one flat list.
+                tiers = free_fea.triage_unknown_parts(unknown)
+                rpath = os.path.join(out_dir, "unknown_parts_report.md")
+                with open(rpath, "w", encoding="utf-8") as f:
+                    f.write(f"# Unknown Parts — {os.path.basename(path)}\n\n")
+                    f.write(f"{len(unknown)} part name(s) matched no category or series. "
+                            f"Triaged below to guide rule additions.\n\n")
+                    sections = [
+                        ("Worth classifying", "worth_classifying",
+                         "Model/brand-code shape — a real vendor/category rule could match these."),
+                        ("Unclassifiable", "unclassifiable",
+                         "Serial/sequence names with no semantic feature — no rule can match; accept honestly."),
+                        ("Suspect encoding", "suspect_encoding",
+                         "Source name could not be fully decoded (malformed in the file)."),
+                    ]
+                    for title, key, note in sections:
+                        rows = tiers[key]
+                        f.write(f"## {title} ({len(rows)})\n\n*{note}*\n\n")
+                        if rows:
+                            f.write("| Part | Qty |\n|---|---|\n")
+                            for u in rows:
+                                f.write(f"| {u['name']} | {u['qty']} |\n")
+                        f.write("\n")
+                artifacts["unknown_parts_report"] = rpath
         except Exception:
             pass
 

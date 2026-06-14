@@ -1,0 +1,14 @@
+{
+  "description": "Structured 22-part gripper with one genuinely corrupt name in the source, plus SMC/Omron parts. Must parse (PARTIAL), garbled name sanitized (never raw mojibake), and SMC + OMRON vendors detected.",
+  "file_hint": "vacuum_gripper.STEP",
+  "assert": {
+    "assessment_status": "PARTIAL",
+    "unique_parts_min": 20,
+    "no_raw_garble": true,
+    "vendor_count_min": 2,
+    "must_not_contain": [
+      "Robot Arm"
+    ]
+  },
+  "severity": "minor"
+}

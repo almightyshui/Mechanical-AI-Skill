@@ -843,6 +843,34 @@ def unclassified_parts(comps):
     return [{"name": k, "qty": v} for k, v in sorted(unknown.items(), key=lambda kv: -kv[1])]
 
 
+def triage_unknown_parts(unknown):
+    """Sort unknown part names into three actionable tiers for the补库 workflow.
+
+    - worth_classifying: has a brand/type-code shape (letters+digits, model-like)
+      -> a real rule could match it; these are the high-ROI additions.
+    - unclassifiable: pure serial/sequence names (PART234, SUB10, AP.02) with no
+      semantic feature -> no rule can ever match; accept honestly, don't chase.
+    - suspect_encoding: names our garble guard marked as not fully decodable.
+    """
+    import re as _re2
+    worth, junk, enc = [], [], []
+    # model-code shape: a letter-run then digits, or mixed alnum with >=2 digits
+    code_like = _re2.compile(r"[A-Za-z]{2,}[-_]?\d{2,}|\d{2,}[A-Za-z]{2,}")
+    # pure serial: PART/SUB/AP + digits, or just digits/dots
+    serial_like = _re2.compile(r"^(part|sub|ap|item|comp|no)[\s._-]*\d+$", _re2.I)
+    for u in unknown:
+        n = u["name"]
+        if "not decodable" in n:
+            enc.append(u)
+        elif serial_like.match(n.strip()) or _re2.fullmatch(r"[\d.\s_-]+", n.strip()):
+            junk.append(u)
+        elif code_like.search(n):
+            worth.append(u)
+        else:
+            junk.append(u)
+    return {"worth_classifying": worth, "unclassifiable": junk, "suspect_encoding": enc}
+
+
 def category_summary(inp):
     """Count components by category from part names (Community).
 

@@ -1,0 +1,20 @@
+{
+  "description": "3D-printed single part exported flat: 0 PRODUCT, 40 solids. Must be BLOCKED and must NOT report 'Robot Arm' or any mechanism (the exact contradiction fixed in v0.7.6).",
+  "file_hint": "8808 F1 Racer.stp",
+  "assert": {
+    "assessment_status": "BLOCKED",
+    "signals_include": [
+      "geometry_only_export"
+    ],
+    "mechanisms_empty": true,
+    "vendors_empty": true,
+    "categories_empty": true,
+    "confidence_max": 5,
+    "complexity_not_assessable": true,
+    "must_not_contain": [
+      "Robot Arm",
+      "Gear Train"
+    ]
+  },
+  "severity": "critical"
+}

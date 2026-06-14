@@ -1,0 +1,23 @@
+{
+  "description": "NX flattened export: 1 PRODUCT, 723 solids, 0 NAUO. Must be BLOCKED with geometry_only_export, and must NOT emit any mechanism/vendor/category (the v0.7.6 consistency invariant).",
+  "source_note": "real file: 无线移动式输送线.stp (120MB NX2412 export)",
+  "file_hint": "无线移动式输送线.stp",
+  "assert": {
+    "assessment_status": "BLOCKED",
+    "signals_include": [
+      "geometry_only_export"
+    ],
+    "mechanisms_empty": true,
+    "vendors_empty": true,
+    "categories_empty": true,
+    "findings_empty": true,
+    "confidence_max": 5,
+    "complexity_not_assessable": true,
+    "must_not_contain": [
+      "Robot Arm",
+      "Gear Train",
+      "Timing Belt Drive"
+    ]
+  },
+  "severity": "critical"
+}

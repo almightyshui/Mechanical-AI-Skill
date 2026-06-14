@@ -27,6 +27,10 @@
     "Miller":           ["\\bmiller\\b"],
     "SEW-EURODRIVE":    ["sew", "\\br\\d+drn\\d+", "\\bdrn\\d+", "\\brf?\\d+dt\\d+"],
     "SICK":             ["sick", "wse?2s?-?\\d", "\\bwl\\d", "\\bgse\\b"],
-    "ASAHI / UC Bearing Unit": ["\\buct?\\d{3}", "\\bucp\\d{3}", "\\bucf\\d{3}", "\\bucfl\\d{3}"]
+    "ASAHI / UC Bearing Unit": ["\\buct?\\d{3}", "\\bucp\\d{3}", "\\bucf\\d{3}", "\\bucfl\\d{3}"],
+    "SMC":              ["\\bmdbb?\\d", "\\bmdb\\d", "\\bhlq\\d", "\\bcdq\\d", "\\bmxh\\d"],
+    "OMRON":            ["\\be2b-", "\\be2e-", "\\be3z-"],
+    "MISUMI":           ["\\bcbm\\d", "\\bcbss\\d", "\\bswy\\d", "\\bsfj\\d"],
+    "LM / Linear Bearing": ["\\blbfm\\d", "\\blm\\d+uu", "\\bsbr\\d", "\\blmk\\d"]
   }
 }
