@@ -353,15 +353,19 @@ def dfa_check(inp):
 import re as _re
 
 _MECH_RULES = [
-    ("Gear Train",         [r"\bgear\b", r"spur", r"helical", r"pinion", r"\bring_gear\b", r"\bsun\b", r"\bplanet\b"]),
-    ("Timing Belt Drive",  [r"timing", r"\bpulley\b", r"\bbelt\b", r"sprocket.*belt"]),
-    ("Chain Drive",        [r"\bchain\b", r"\bsprocket\b", r"roller_chain"]),
-    ("Lead Screw System",  [r"lead.?screw", r"ball.?screw", r"\bscrew_shaft\b", r"\bnut_block\b", r"acme"]),
-    ("Robot Arm",          [r"\brobot\b", r"\baxis[\s_-]?\d", r"\bj[1-6]\b", r"manipulator", r"\blink[\s_-]?\d", r"fanuc", r"kuka", r"abb_irb", r"ur\d+"]),
-    ("Linear Slide",       [r"linear[\s_-]?(guide|rail|slide|stage)", r"\blm[\s_-]?guide\b", r"\bcarriage\b", r"\brail_block\b", r"thk"]),
-    ("Pneumatic Cylinder", [r"pneumatic", r"\bcylinder\b", r"\bpiston\b", r"air[\s_-]?cylinder", r"smc", r"festo", r"bimba"]),
-    ("Rotary Table",       [r"rotary[\s_-]?(table|stage|axis)", r"\bturntable\b", r"index(er|ing)[\s_-]?table", r"\bgoniometer\b"]),
+    ("Gear Train",         [r"\bgear\b", r"spur", r"helical", r"pinion", r"\bring_gear\b", r"\bsun\b", r"\bplanet\b", r"齿轮", r"减速机", r"减速箱"]),
+    ("Timing Belt Drive",  [r"timing", r"\bpulley\b", r"\bbelt\b", r"sprocket.*belt", r"同步带", r"\d+m-\d+-\d+", r"taas\d*m"]),
+    ("Chain Drive",        [r"\bchain\b", r"\bsprocket\b", r"roller_chain", r"链[条轮]"]),
+    ("Lead Screw System",  [r"lead.?screw", r"ball.?screw", r"\bscrew_shaft\b", r"\bnut_block\b", r"acme", r"丝杆", r"丝杠"]),
+    ("Robot Arm",          [r"\brobot\b", r"\baxis[\s_-]?\d", r"\bj[1-6]\b", r"manipulator", r"\blink[\s_-]?\d", r"fanuc", r"kuka", r"abb_irb", r"ur\d+", r"机械臂", r"机器人"]),
+    ("Linear Slide",       [r"linear[\s_-]?(guide|rail|slide|stage)", r"\blm[\s_-]?guide\b", r"\bcarriage\b", r"\brail_block\b", r"thk", r"直线导轨", r"滑块"]),
+    ("Pneumatic Cylinder", [r"pneumatic", r"\bcylinder\b", r"\bpiston\b", r"air[\s_-]?cylinder", r"smc", r"festo", r"bimba", r"气[缸动]"]),
+    ("Rotary Table",       [r"rotary[\s_-]?(table|stage|axis)", r"\bturntable\b", r"index(er|ing)[\s_-]?table", r"\bgoniometer\b", r"转台", r"分度盘"]),
 ]
+# NOTE: "Belt Conveyor" is intentionally NOT a single-keyword rule. A lone "皮带"
+# or "输送" token over-triggers on frames/brackets/bases (输送机支架, 输送机底座).
+# It is recognized ONLY as a COMBINATION (belt + tensioner / belt + pulley) in the
+# composite layer below — same discipline as Robot Arm needing axis1/axis2, not "robot".
 
 
 def mechanism_detect(inp):
@@ -404,15 +408,18 @@ def mechanism_detect(inp):
         return None
 
     roles = {
-        "motor":     [r"\bmotor\b", r"servo", r"stepper", r"\bbldc\b"],
-        "coupling":  [r"coupling", r"\bjaw\b.*coupl"],
-        "shaft":     [r"\bshaft\b", r"\baxle\b", r"spindle"],
-        "gear":      [r"\bgear\b", r"pinion", r"reducer", r"gearbox"],
-        "guide":     [r"linear.*(guide|rail)", r"\blm.?guide\b", r"\brail\b"],
-        "carriage":  [r"carriage", r"\bblock\b", r"slider", r"\bslide\b"],
-        "screw":     [r"lead.?screw", r"ball.?screw", r"\bbsj\b", r"acme", r"screw.?jack"],
-        "bearing":   [r"\bbearing\b", r"\b6[0-9]{3}\b", r"pillow.?block"],
-        "cylinder":  [r"cylinder", r"\bpiston\b", r"pneumatic"],
+        "motor":     [r"\bmotor\b", r"servo", r"stepper", r"\bbldc\b", r"电机", r"\br\d+drn\d+", r"减速电机"],
+        "coupling":  [r"coupling", r"\bjaw\b.*coupl", r"联轴器"],
+        "shaft":     [r"\bshaft\b", r"\baxle\b", r"spindle", r"\b轴\b", r"丝杆", r"丝杠"],
+        "gear":      [r"\bgear\b", r"pinion", r"reducer", r"gearbox", r"齿轮", r"减速[机箱]"],
+        "guide":     [r"linear.*(guide|rail)", r"\blm.?guide\b", r"\brail\b", r"导轨"],
+        "carriage":  [r"carriage", r"\bblock\b", r"slider", r"\bslide\b", r"滑块"],
+        "screw":     [r"lead.?screw", r"ball.?screw", r"\bbsj\b", r"acme", r"screw.?jack", r"丝杆", r"丝杠"],
+        "bearing":   [r"\bbearing\b", r"\b6[0-9]{3}\b", r"pillow.?block", r"\buct?\d+", r"带座轴承", r"轴承"],
+        "cylinder":  [r"cylinder", r"\bpiston\b", r"pneumatic", r"气[缸动]"],
+        "belt":      [r"\bbelt\b", r"皮带", r"同步带"],
+        "pulley":    [r"\bpulley\b", r"带轮", r"同步轮", r"\d+m-\d+-\d+", r"taas\d*m"],
+        "tensioner": [r"tensioner", r"张紧", r"take.?up"],
     }
     present = {r: has_role(p) for r, p in roles.items()}
 
@@ -420,6 +427,8 @@ def mechanism_detect(inp):
     def add_comp(name, need, note):
         ev = [present[r] for r in need if present.get(r)]
         if all(present.get(r) for r in need):
+            if any(c["composite"] == name for c in composites):
+                return
             composites.append({"composite": name, "roles_present": need,
                                "evidence": ev, "note": note})
 
@@ -431,6 +440,10 @@ def mechanism_detect(inp):
              "linear guide + carriage + screw grouped (a linear motion stage is present)")
     add_comp("Belt/Screw Actuated Slide", ["guide", "carriage"],
              "guide + carriage grouped (a linear slide is present)")
+    add_comp("Belt Conveyor / Belt Drive", ["belt", "tensioner"],
+             "belt + tensioner grouped (a belt conveyor / tensioned belt drive is present)")
+    add_comp("Belt Conveyor / Belt Drive", ["belt", "pulley"],
+             "belt + pulley grouped (a belt drive is present)")
     add_comp("Supported Rotating Shaft", ["shaft", "bearing"],
              "shaft + bearing grouped (a supported rotating member is present)")
 

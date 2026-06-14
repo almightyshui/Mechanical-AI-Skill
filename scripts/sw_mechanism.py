@@ -97,6 +97,17 @@ def _render_review_md(step_name, summary, bom_items, caveats):
     L = []
     L.append(f"# Mechanical Review — {step_name}")
     L.append("")
+    eq = summary.get("export_quality") or []
+    warns = [s for s in eq if s["severity"] == "warn"]
+    if warns:
+        for s in warns:
+            L.append(f"> ⚠️ **{s['message']}**")
+            if s.get("not_seen"):
+                L.append(f">")
+                L.append(f"> *Not visible in this file:* {', '.join(s['not_seen'])}.")
+            if s.get("cannot_judge"):
+                L.append(f"> *Cannot judge from this file:* {', '.join(s['cannot_judge'])}.")
+            L.append("")
     L.append("## Executive Summary")
     L.append("")
     L.append(f"- Unique parts: {a.get('unique_parts', '?')}")
@@ -298,6 +309,27 @@ def _executive_review(task, args):
         "geometry": False,
     }
 
+    # Export Quality Signals (Review Quality Layer) — honest capability boundary:
+    # what was seen, what wasn't, and which conclusions are therefore unsafe.
+    # Separate from Format Intelligence (wrong-file) — this is right-file/lossy-export.
+    try:
+        import export_quality as EQ
+        eq_bom = dict(bom)
+        eq_bom["assembly_depth"] = _depth(nodes)
+        # Names with CJK chars came through the \X2\ Unicode decoder.
+        decoded_any = any(
+            any('\u4e00' <= ch <= '\u9fff' for ch in (it.get("name") or ""))
+            for it in bom.get("items", []))
+        export_signals = EQ.assess(eq_bom, decoded_any=decoded_any)
+    except Exception:
+        export_signals = []
+    if export_signals:
+        summary["export_quality"] = export_signals
+        # keep the headline-level flag for backward compat / md banner
+        for s in export_signals:
+            if s["signal"] == "geometry_only_export":
+                summary["geometry_only_export"] = s["seen"]
+
     # mechanism / vendor / category — reuse the free engines on extracted components
     mech = free_fea.DISPATCH["mechanism_detect"]({"components": components})
     if mech.get("status") == "ok":
@@ -426,6 +458,16 @@ def _executive_review(task, args):
     if bom["unresolved_instances"]:
         caveats.append(f"{bom['unresolved_instances']} instance(s) had unresolved names "
                        f"(counted, not itemized).")
+
+    geo = summary.get("geometry_only_export")
+    for s in summary.get("export_quality", []):
+        msg = s["message"]
+        if s.get("cannot_judge"):
+            msg += " Cannot judge: " + ", ".join(s["cannot_judge"]) + "."
+        if s["severity"] == "warn":
+            caveats.insert(0, msg)
+        else:
+            caveats.append(msg)
 
     # --- write the two summary artifacts (JSON for programs, MD for humans) ---
     full_summary = dict(summary)

@@ -3,6 +3,51 @@
 All notable changes to the Community Edition are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.7.4] - 2026-06-14
+
+Theme: **Export Quality & Conveyor Coverage** — not "Mechanism Library V2."
+Field testing shifted the priority: the dominant real-world failure is export
+hygiene (wrong-format or lossy exports), and the skill's real moat is knowing
+*when it cannot judge*, not adding more mechanism names.
+
+### Added
+- **Export Quality Signals** (`connectors/export_quality.py`) — a new Review
+  Quality Layer, kept separate from Format Intelligence. Format Intelligence
+  answers "wrong kind of file" (swap it); Export Quality answers "right file,
+  but exported in a way that costs information" (status stays `ok`, but the
+  report says what was lost). Every signal reports three honest things: what was
+  **seen**, what was **not seen**, and which conclusions **cannot be judged**.
+  - `geometry_only_export` (shipped, validated on a real 120 MB NX export:
+    1 PRODUCT / 723 `MANIFOLD_SOLID_BREP` / 0 NAUO). Catches assemblies flattened
+    to a single dumb-solid on export, which previously reported a misleading
+    "1 part / Low complexity / no risk." Now surfaced as a ⚠️ warning above the
+    summary, with the part/BOM/mechanism conclusions explicitly marked unsafe.
+  - `flat_bom_export`, `missing_names`, `unicode_encoded_names` wired in
+    (conservative thresholds). Coverage-percentage signals land in 0.7.5.
+- **Belt Conveyor detection** (`mechanism_detect`) — recognized by COMBINATION
+  (`belt` + `tensioner`, or `belt` + `pulley`), never a lone keyword, to avoid
+  over-triggering on frames/guards (输送机支架, 皮带防护罩). Same discipline as
+  Robot Arm requiring axis1/axis2 rather than the word "robot."
+- **Vendors** (`data/vendors.json`): SEW-EURODRIVE (`R\d+DRN\d+`), SICK
+  (`WSE2S-…`, robust to Chinese-glued model numbers), ASAHI/UC bearing units
+  (`UCT\d{3}` etc.). High-frequency industrial-automation parts; pattern-driven,
+  no inference.
+- **Categories** (`data/categories.json`): objective single-part types only —
+  `Belt`, `Pulley`, plus bilingual tokens for Bearings/Motors/Sensors/Gears and
+  lead-screw (丝杆) under Linear Motion. Deliberately no abstract "Material
+  Handling"/"Conveyor Components" buckets (those are inference, not Community).
+- Bilingual (CJK) tokens across mechanism roles and category rules, so Chinese
+  CAD exports classify as well as English ones.
+
+### Fixed
+- ASCII arrows: `detect_format` export-guidance strings used Unicode `→`, which
+  rendered as mojibake on Windows cp936 consoles. Replaced with `->`.
+
+### Notes
+- Validated end-to-end on a real structured belt conveyor (61 parts / 212
+  instances): mechanism, 3 vendors, and objective categories all detected;
+  geometry guard correctly stays silent (real structure present).
+
 ## [0.7.3] - 2026-06-13
 
 ### Added

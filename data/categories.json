@@ -1,20 +1,210 @@
 {
   "_comment": "Category classification patterns (regex, case-insensitive, matched against part names). First match wins, in list order. Community-extensible. The special 'custom_series' block clusters in-house/custom parts that share a drawing-number prefix (e.g. 301065_P024, 301065_P025 -> 'Custom Machined (301065)'); these dominate real industrial assemblies and otherwise stay unclassified.",
   "categories": [
-    ["Robot / Arm",     ["\\brobot\\b", "manipulator", "m-?16ib", "fanuc", "\\baxis[0-9]", "rj3ib", "\\bkuka\\b", "\\babb\\b", "yaskawa", "irb\\d"]],
-    ["Welding",         ["\\btig\\b", "\\bmig\\b", "weld", "torch", "tig\\d", "mig\\d"]],
-    ["Pneumatic",       ["pneumatic", "air.?cylinder", "\\bcylinder\\b", "bimba", "\\bsmc\\b", "festo", "\\bsolenoid\\b", "12-d"]],
-    ["Grippers",        ["gripper", "schunk", "\\bpsh\\b", "\\bpgn\\b", "\\bclamp\\b", "\\bcl-\\d"]],
-    ["Linear Motion",   ["linear.*(guide|rail|stage)", "\\blm.?guide\\b", "ball.?screw", "lead.?screw", "\\bbsj\\b", "nook", "\\bthk\\b", "hiwin", "\\bslide\\b", "\\brail\\b"]],
-    ["Sensors",         ["sensor", "\\bencoder\\b", "proximity", "\\bprox\\b", "photoeye", "photo.?eye", "\\blimit.?switch\\b", "banner", "keyence"]],
-    ["Motors",          ["\\bmotor\\b", "servo", "stepper", "\\bdc.?motor\\b", "rotor"]],
-    ["Bearings",        ["\\bbearing\\b", "\\b6[0-9]{3}\\b"]],
-    ["Gears",           ["\\bgear\\b", "pinion"]],
-    ["Couplings",       ["coupling"]],
-    ["Valves",          ["\\bvalve\\b"]],
-    ["Fasteners",       ["\\bbolt\\b", "\\bnut\\b", "\\bwasher\\b", "\\bunf\\b", "\\bunc\\b", "\\bm[0-9]+x[0-9]", "gb[_ /]*t?[_ ]*[0-9]", "螺丝", "螺栓", "螺钉", "螺母", "垫圈", "垫片", "self.?tapping", "\\bscrew\\b"]],
-    ["Extrusion / Frame",["[0-9]+x[0-9]+-[0-9]+mm", "铝型材", "型材", "\\bextrusion\\b", "profile.*[0-9]+x[0-9]+", "2020", "4040", "3030"]],
-    ["Electronics",     ["\\bpcb\\b", "capacitor", "resistor", "\\bled\\b", "\\bsmd\\b", "regulator", "电池", "编码器", "驱动器", "传感", "控制板"]]
+    [
+      "Robot / Arm",
+      [
+        "\\brobot\\b",
+        "manipulator",
+        "m-?16ib",
+        "fanuc",
+        "\\baxis[0-9]",
+        "rj3ib",
+        "\\bkuka\\b",
+        "\\babb\\b",
+        "yaskawa",
+        "irb\\d"
+      ]
+    ],
+    [
+      "Welding",
+      [
+        "\\btig\\b",
+        "\\bmig\\b",
+        "weld",
+        "torch",
+        "tig\\d",
+        "mig\\d"
+      ]
+    ],
+    [
+      "Pneumatic",
+      [
+        "pneumatic",
+        "air.?cylinder",
+        "\\bcylinder\\b",
+        "bimba",
+        "\\bsmc\\b",
+        "festo",
+        "\\bsolenoid\\b",
+        "12-d"
+      ]
+    ],
+    [
+      "Grippers",
+      [
+        "gripper",
+        "schunk",
+        "\\bpsh\\b",
+        "\\bpgn\\b",
+        "\\bclamp\\b",
+        "\\bcl-\\d"
+      ]
+    ],
+    [
+      "Linear Motion",
+      [
+        "linear.*(guide|rail|stage)",
+        "\\blm.?guide\\b",
+        "ball.?screw",
+        "lead.?screw",
+        "\\bbsj\\b",
+        "nook",
+        "\\bthk\\b",
+        "hiwin",
+        "\\bslide\\b",
+        "\\brail\\b",
+        "丝杆",
+        "丝杠"
+      ]
+    ],
+    [
+      "Sensors",
+      [
+        "sensor",
+        "\\bencoder\\b",
+        "proximity",
+        "\\bprox\\b",
+        "photoeye",
+        "photo.?eye",
+        "\\blimit.?switch\\b",
+        "banner",
+        "keyence",
+        "光电",
+        "对射",
+        "传感器",
+        "\\bwse?2s?-",
+        "接近开关",
+        "photoelectric"
+      ]
+    ],
+    [
+      "Motors",
+      [
+        "\\bmotor\\b",
+        "servo",
+        "stepper",
+        "\\bdc.?motor\\b",
+        "rotor",
+        "电机",
+        "减速电机",
+        "\\br\\d+drn\\d+",
+        "伺服"
+      ]
+    ],
+    [
+      "Bearings",
+      [
+        "\\bbearing\\b",
+        "\\b6[0-9]{3}\\b",
+        "轴承",
+        "带座轴承",
+        "\\buct?\\d{3}",
+        "uct?\\d{3}系列",
+        "\\bucp\\d{3}",
+        "\\bucf\\d{3}"
+      ]
+    ],
+    [
+      "Gears",
+      [
+        "\\bgear\\b",
+        "pinion",
+        "齿轮",
+        "减速机",
+        "减速箱"
+      ]
+    ],
+    [
+      "Couplings",
+      [
+        "coupling"
+      ]
+    ],
+    [
+      "Valves",
+      [
+        "\\bvalve\\b"
+      ]
+    ],
+    [
+      "Belt",
+      [
+        "\\bbelt\\b",
+        "皮带",
+        "同步带",
+        "\\bpvc皮带\\b"
+      ]
+    ],
+    [
+      "Pulley",
+      [
+        "\\bpulley\\b",
+        "带轮",
+        "同步轮",
+        "\\d+m-\\d+-\\d+",
+        "taas\\d*m"
+      ]
+    ],
+    [
+      "Fasteners",
+      [
+        "\\bbolt\\b",
+        "\\bnut\\b",
+        "\\bwasher\\b",
+        "\\bunf\\b",
+        "\\bunc\\b",
+        "\\bm[0-9]+x[0-9]",
+        "gb[_ /]*t?[_ ]*[0-9]",
+        "螺丝",
+        "螺栓",
+        "螺钉",
+        "螺母",
+        "垫圈",
+        "垫片",
+        "self.?tapping",
+        "\\bscrew\\b"
+      ]
+    ],
+    [
+      "Extrusion / Frame",
+      [
+        "[0-9]+x[0-9]+-[0-9]+mm",
+        "铝型材",
+        "型材",
+        "\\bextrusion\\b",
+        "profile.*[0-9]+x[0-9]+",
+        "2020",
+        "4040",
+        "3030"
+      ]
+    ],
+    [
+      "Electronics",
+      [
+        "\\bpcb\\b",
+        "capacitor",
+        "resistor",
+        "\\bled\\b",
+        "\\bsmd\\b",
+        "regulator",
+        "电池",
+        "编码器",
+        "驱动器",
+        "传感",
+        "控制板"
+      ]
+    ]
   ],
   "custom_series": {
     "_comment": "If a part name starts with a numeric drawing-number prefix like '301065_P024' or '301066_p005', cluster by the leading number. Regex must capture the series id in group 1.",

@@ -160,10 +160,10 @@ def detect_format(path):
         pass
 
     ext_map = {
-        ".sldasm": ("SolidWorks Assembly", "Export STEP: File → Save As → STEP (*.step)"),
-        ".sldprt": ("SolidWorks Part", "Export STEP: File → Save As → STEP (*.step)"),
-        ".igs": ("IGES", "Convert to STEP (most CAD tools: Save As → STEP)"),
-        ".iges": ("IGES", "Convert to STEP (most CAD tools: Save As → STEP)"),
+        ".sldasm": ("SolidWorks Assembly", "Export STEP: File -> Save As -> STEP (*.step)"),
+        ".sldprt": ("SolidWorks Part", "Export STEP: File -> Save As -> STEP (*.step)"),
+        ".igs": ("IGES", "Convert to STEP (most CAD tools: Save As -> STEP)"),
+        ".iges": ("IGES", "Convert to STEP (most CAD tools: Save As -> STEP)"),
         ".x_t": ("Parasolid (text)", "Export STEP from your CAD tool"),
         ".x_b": ("Parasolid (binary)", "Export STEP from your CAD tool"),
         ".sat": ("ACIS SAT", "Export STEP from your CAD tool"),
@@ -409,6 +409,14 @@ def extract_bom(path):
     items = sorted(({"name": n, "qty": q} for n, q in qty.items()),
                    key=lambda it: (-it["qty"], it["name"]))
     total = sum(it["qty"] for it in items) + unresolved
+
+    # Solid-body count: how many discrete solids the geometry actually carries,
+    # regardless of assembly structure. Used to catch "flattened" exports where
+    # a multi-part machine was saved as ONE product full of loose solids (no
+    # assembly-usage links) — the structure says 1 part, the geometry says many.
+    # Cheap text count on the same buffer; no geometry kernel needed.
+    solid_bodies = len(re.findall(r"=\s*MANIFOLD_SOLID_BREP\b", text))
+
     return {
         "source": "STEP-text",
         "geometry": False,
@@ -416,6 +424,7 @@ def extract_bom(path):
         "total_instances": total,
         "unique_parts": len(items),
         "unresolved_instances": unresolved,
+        "solid_bodies": solid_bodies,
         "items": items,
     }
 

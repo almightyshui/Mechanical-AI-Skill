@@ -24,6 +24,9 @@
     "Allen-Bradley":    ["allen.?bradley", "\\bab_"],
     "IGUS":             ["\\bigus\\b"],
     "Lincoln Electric": ["lincoln", "tig\\d", "mig\\d", "\\btig375\\b"],
-    "Miller":           ["\\bmiller\\b"]
+    "Miller":           ["\\bmiller\\b"],
+    "SEW-EURODRIVE":    ["sew", "\\br\\d+drn\\d+", "\\bdrn\\d+", "\\brf?\\d+dt\\d+"],
+    "SICK":             ["sick", "wse?2s?-?\\d", "\\bwl\\d", "\\bgse\\b"],
+    "ASAHI / UC Bearing Unit": ["\\buct?\\d{3}", "\\bucp\\d{3}", "\\bucf\\d{3}", "\\bucfl\\d{3}"]
   }
 }
