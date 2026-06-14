@@ -3,6 +3,36 @@
 All notable changes to the Community Edition are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.7.9] - 2026-06-14
+
+Theme: **Harness reliability fix** — the first real-machine run of the Case
+Regression System caught two defects, both in the *testing infrastructure and
+test assumptions*, not the product. A regression harness that silently tests the
+wrong file is worse than none, so these took priority over any new capability.
+
+### Fixed
+- **`_find_step` matched the wrong file.** The case runner located a STEP by its
+  first hint-token ("fixture") and returned the first file in the tree containing
+  it — so on a full corpus it could test a *different* fixture than intended
+  (observed: toggle_clamp tested a 7-part file instead of the real 20-part STEP).
+  Rewritten to: (1) prefer an exact filename/stem match; (2) otherwise rank by
+  how many distinctive hint-tokens each candidate contains and require at least
+  half, with a clear single winner; (3) return None (→ SKIP) when ambiguous,
+  rather than ever guessing. Verified against a multi-folder tree.
+- **Corrected a wrong test assumption (belt_conveyor).** The `must_not_contain`
+  guard forbade "Chain Drive", but the real BeltConveyor-1 file genuinely
+  contains a `CHAIN` part plus chain covers — many industrial belt conveyors have
+  a chain in the drive, so the detection was correct, not a false positive. The
+  assertion now forbids only genuinely-impossible detections for this assembly
+  (Robot Arm, Pneumatic Cylinder). Lesson logged: test assertions encoding domain
+  assumptions must be validated against the real file, not intuition.
+
+### Verified (no change needed)
+- The skill extracts a consistent 20 parts from the toggle-clamp STEP in every
+  environment (identical md5), and correctly detects Gear Train + Timing Belt +
+  Chain Drive on the belt conveyor. Both batch "failures" were harness/assertion
+  issues; the product behaved correctly.
+
 ## [0.7.8] - 2026-06-14
 
 Theme: **Reliability hardening (reviewer-driven)** — extends the Case Regression

@@ -35,23 +35,47 @@ SW = os.path.join(ROOT, "scripts", "sw_mechanism.py")
 
 
 def _find_step(file_hint, data_dir):
-    """Locate a STEP file for a case by substring/loose match within data_dir."""
+    """Locate the STEP file for a case within data_dir.
+
+    Robust matching, because a loose match can silently test the WRONG file
+    (a regression harness testing the wrong file is worse than none):
+      1. exact filename match (stem + .step/.stp) wins outright;
+      2. otherwise rank every STEP/STP by how many distinctive hint-tokens its
+         name contains, and require at least half of them — pick the best;
+      3. ties / no strong match -> return None (reported as SKIP, never a guess).
+    """
     if not data_dir or not os.path.isdir(data_dir):
         return None
-    hint = (file_hint or "").lower()
-    # try the most distinctive token from the hint
-    tokens = [t for t in hint.replace("/", " ").replace("(", " ").split() if len(t) > 3]
-    best = None
+    hint = (file_hint or "").strip()
+    if not hint:
+        return None
+    hint_l = hint.lower()
+    stem = os.path.splitext(hint_l)[0]
+    tokens = [t for t in stem.replace("/", " ").replace("(", " ").replace("-", " ").split()
+              if len(t) > 2]
+    candidates = []
     for root, _dirs, files in os.walk(data_dir):
         for fn in files:
             if not fn.lower().endswith((".step", ".stp")):
                 continue
             low = fn.lower()
-            if hint and hint.split()[0] in low:
+            low_stem = os.path.splitext(low)[0]
+            # 1. exact name (any of the hint's extensions)
+            if low == hint_l or low_stem == stem:
                 return os.path.join(root, fn)
-            if any(tok in low for tok in tokens):
-                best = best or os.path.join(root, fn)
-    return best
+            score = sum(1 for t in tokens if t in low_stem)
+            candidates.append((score, os.path.join(root, fn)))
+    if not candidates or not tokens:
+        return None
+    candidates.sort(key=lambda c: -c[0])
+    best_score, best_path = candidates[0]
+    # require a strong match: at least half the distinctive tokens, and a clear
+    # winner (no tie at the top) to avoid grabbing a same-family wrong file.
+    if best_score < max(1, (len(tokens) + 1) // 2):
+        return None
+    if len(candidates) > 1 and candidates[1][0] == best_score:
+        return None  # ambiguous — refuse rather than test the wrong file
+    return best_path
 
 
 def _run_review(step_path):

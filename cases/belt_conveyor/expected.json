@@ -1,5 +1,5 @@
 {
-  "description": "Real structured belt conveyor (61 parts). Belt Conveyor / Belt Drive must be detected by combination; SEW/SICK/UC vendors matched; coverage low but non-zero. Guards against mechanism/vendor regressions.",
+  "description": "Real structured belt conveyor (61 parts). Belt Conveyor / Belt Drive must be detected by combination; SEW/SICK/UC vendors matched; coverage low but non-zero. Guards against mechanism/vendor regressions. (Note: this conveyor genuinely contains a CHAIN part + covers, so Chain Drive detection is correct, not a false positive — only Robot Arm/Pneumatic are forbidden.)",
   "file_hint": "belt conveyor (皮带输线总装 / BeltConveyor)",
   "assert": {
     "assessment_status": "PARTIAL",
@@ -12,7 +12,7 @@
     "structure_dim_min": 100,
     "must_not_contain": [
       "Robot Arm",
-      "Chain Drive"
+      "Pneumatic Cylinder"
     ]
   },
   "severity": "major"
