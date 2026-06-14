@@ -1,0 +1,14 @@
+{
+  "cases": 5,
+  "pass": 0,
+  "partial": 4,
+  "blocked": 1,
+  "mechanism_recall": 100,
+  "vendor_recall": 100,
+  "avg_coverage": 6,
+  "avg_confidence": 37,
+  "false_positive": 0,
+  "frozen_at": "2026-06-14T09:44:27",
+  "version": "0.8.0",
+  "integrity": "4d04c5e997c965b0"
+}

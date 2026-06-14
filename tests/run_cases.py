@@ -34,12 +34,21 @@ CASES_DIR = os.path.join(ROOT, "cases")
 SW = os.path.join(ROOT, "scripts", "sw_mechanism.py")
 
 
+def _norm(s):
+    """Lowercase and flatten all common separators so 'vacuum_gripper',
+    'vacuum gripper' and 'vacuum-gripper' compare equal."""
+    s = s.lower()
+    for ch in ("_", "-", ".", "/", "\\", "(", ")", ","):
+        s = s.replace(ch, " ")
+    return " ".join(s.split())
+
+
 def _find_step(file_hint, data_dir):
     """Locate the STEP file for a case within data_dir.
 
     Robust matching, because a loose match can silently test the WRONG file
     (a regression harness testing the wrong file is worse than none):
-      1. exact filename match (stem + .step/.stp) wins outright;
+      1. exact normalized-stem match (separator-insensitive) wins outright;
       2. otherwise rank every STEP/STP by how many distinctive hint-tokens its
          name contains, and require at least half of them — pick the best;
       3. ties / no strong match -> return None (reported as SKIP, never a guess).
@@ -49,21 +58,18 @@ def _find_step(file_hint, data_dir):
     hint = (file_hint or "").strip()
     if not hint:
         return None
-    hint_l = hint.lower()
-    stem = os.path.splitext(hint_l)[0]
-    tokens = [t for t in stem.replace("/", " ").replace("(", " ").replace("-", " ").split()
-              if len(t) > 2]
+    hint_stem = _norm(os.path.splitext(hint)[0])
+    tokens = [t for t in hint_stem.split() if len(t) > 2]
     candidates = []
     for root, _dirs, files in os.walk(data_dir):
         for fn in files:
             if not fn.lower().endswith((".step", ".stp")):
                 continue
-            low = fn.lower()
-            low_stem = os.path.splitext(low)[0]
-            # 1. exact name (any of the hint's extensions)
-            if low == hint_l or low_stem == stem:
+            cand_stem = _norm(os.path.splitext(fn)[0])
+            # 1. exact normalized stem (separator-insensitive)
+            if cand_stem == hint_stem:
                 return os.path.join(root, fn)
-            score = sum(1 for t in tokens if t in low_stem)
+            score = sum(1 for t in tokens if t in cand_stem.split())
             candidates.append((score, os.path.join(root, fn)))
     if not candidates or not tokens:
         return None
@@ -182,16 +188,144 @@ def _check(expected, result):
     return fails
 
 
+def _print_metrics(rows):
+    """Aggregate capability metrics across all run cases — the objective baseline.
+
+    rows: list of (name, severity, result_dict, fails_list, expected_dict).
+    Indicators come before any dashboard: PASS/PARTIAL/BLOCKED mix, mechanism &
+    vendor recall (how often we detected the thing the case says should be there),
+    average confidence, and false-positive count.
+    """
+    n = len(rows)
+    if not n:
+        print("no cases run")
+        return
+    status_mix = {"PASS": 0, "PARTIAL": 0, "BLOCKED": 0}
+    conf_sum = conf_n = 0
+    mech_expected = mech_hit = 0
+    vendor_expected = vendor_hit = 0
+    fp = 0
+    cov_sum = cov_n = 0
+    blocked_reasons = {}
+    for name, sev, res, fails, exp in rows:
+        r = res.get("results", {})
+        st = (r.get("assessment") or {}).get("status")
+        if st in status_mix:
+            status_mix[st] += 1
+        if st == "BLOCKED":
+            # root-cause bucket from the signals present
+            sigs = {s.get("signal") for s in r.get("export_quality", [])}
+            if "geometry_only_export" in sigs:
+                cause = "Export: geometry flattened (structure stripped)"
+            elif "flat_bom_export" in sigs:
+                cause = "Export: hierarchy collapsed"
+            else:
+                cause = "Other / parser"
+            blocked_reasons[cause] = blocked_reasons.get(cause, 0) + 1
+        c = (r.get("assessment") or {}).get("confidence", {})
+        if "score" in c:
+            conf_sum += c["score"]; conf_n += 1
+        A = exp.get("assert", {})
+        # mechanism recall: cases that expect a mechanism, did we get one?
+        if A.get("mechanisms_include_any") or A.get("must_detect"):
+            mech_expected += 1
+            got = set()
+            m = r.get("mechanisms") or {}
+            got |= {d.get("mechanism") for d in m.get("detected", [])}
+            want = set(A.get("mechanisms_include_any", []) + A.get("must_detect", []))
+            if got & want:
+                mech_hit += 1
+        # vendor recall
+        if A.get("vendor_count_min") or A.get("vendor_contains"):
+            vendor_expected += 1
+            if (r.get("vendors") or {}).get("vendor_count", 0) > 0:
+                vendor_hit += 1
+        # coverage
+        cov = next((s["seen"].get("coverage_pct") for s in r.get("export_quality", [])
+                    if s.get("signal") == "unknown_part_ratio"), None)
+        if cov is not None:
+            cov_sum += cov; cov_n += 1
+        # false positive: a must_not_contain failure
+        if any("FALSE POSITIVE" in f for f in fails):
+            fp += 1
+    print("\n===== Capability Metrics =====")
+    print(f"Cases run: {n}")
+    print(f"  PASS {status_mix['PASS']}  PARTIAL {status_mix['PARTIAL']}  BLOCKED {status_mix['BLOCKED']}")
+    if mech_expected:
+        print(f"Mechanism recall: {mech_hit}/{mech_expected} "
+              f"({round(100*mech_hit/mech_expected)}%)")
+    if vendor_expected:
+        print(f"Vendor recall:    {vendor_hit}/{vendor_expected} "
+              f"({round(100*vendor_hit/vendor_expected)}%)")
+    if cov_n:
+        print(f"Avg classification coverage: {round(cov_sum/cov_n)}%")
+    if conf_n:
+        print(f"Avg confidence: {round(conf_sum/conf_n)}")
+    print(f"False positives: {fp}/{n}")
+    if blocked_reasons:
+        print("Blocked root cause:")
+        tot = sum(blocked_reasons.values())
+        for cause, c in sorted(blocked_reasons.items(), key=lambda kv: -kv[1]):
+            print(f"  {cause}: {c} ({round(100*c/tot)}%)")
+    # return a compact metrics dict for baseline snapshot / --compare
+    return {
+        "cases": n,
+        "pass": status_mix["PASS"], "partial": status_mix["PARTIAL"],
+        "blocked": status_mix["BLOCKED"],
+        "mechanism_recall": round(100*mech_hit/mech_expected) if mech_expected else None,
+        "vendor_recall": round(100*vendor_hit/vendor_expected) if vendor_expected else None,
+        "avg_coverage": round(cov_sum/cov_n) if cov_n else None,
+        "avg_confidence": round(conf_sum/conf_n) if conf_n else None,
+        "false_positive": fp,
+    }
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cases-data", default=os.environ.get("MAI_CASES_DATA"),
                     help="directory containing the real STEP files")
+    ap.add_argument("--metrics", action="store_true",
+                    help="print aggregate capability metrics after the run")
+    ap.add_argument("--save-baseline", metavar="PATH",
+                    help="write the metrics snapshot to PATH (JSON)")
+    ap.add_argument("--compare", metavar="PATH",
+                    help="compare metrics against a saved baseline JSON")
+    ap.add_argument("--verify-baselines", action="store_true",
+                    help="check the integrity hash of every frozen baseline and exit")
     args = ap.parse_args()
+
+    if args.verify_baselines:
+        import hashlib as _h
+        bdir = os.path.join(ROOT, "benchmarks")
+        if not os.path.isdir(bdir):
+            print("no benchmarks/ dir")
+            return 0
+        bad = 0
+        for fn in sorted(os.listdir(bdir)):
+            if not fn.endswith(".json"):
+                continue
+            with open(os.path.join(bdir, fn), encoding="utf-8") as f:
+                snap = json.load(f)
+            stored = snap.get("integrity")
+            if not stored:
+                print(f"  {fn}: no integrity hash (legacy)")
+                continue
+            payload = json.dumps({k: snap[k] for k in sorted(snap)
+                                  if k != "integrity"}, sort_keys=True)
+            calc = _h.sha256(payload.encode()).hexdigest()[:16]
+            if calc == stored:
+                print(f"  {fn}: OK ({stored})")
+            else:
+                print(f"  {fn}: TAMPERED — stored {stored}, computed {calc}")
+                bad += 1
+        print(f"\n{bad} tampered baseline(s)")
+        return 1 if bad else 0
 
     case_names = sorted(d for d in os.listdir(CASES_DIR)
                         if os.path.isdir(os.path.join(CASES_DIR, d)))
     n_pass = n_skip = 0
     fail_by_sev = {"critical": 0, "major": 0, "minor": 0}
+    metric_rows = []
     for name in case_names:
         spec_path = os.path.join(CASES_DIR, name, "expected.json")
         if not os.path.exists(spec_path):
@@ -214,7 +348,8 @@ def main():
             result = _run_review(step)
             fails = _check(spec, result)
         except Exception as e:
-            fails = [f"runner error: {e}"]
+            result, fails = {}, [f"runner error: {e}"]
+        metric_rows.append((name, sev, result, fails, spec))
         if fails:
             print(f"FAIL  [{sev:^8}] {name}")
             for fl in fails:
@@ -224,10 +359,73 @@ def main():
             print(f"PASS  [{sev:^8}] {name}")
             n_pass += 1
 
+    metrics = None
+    if args.metrics or args.save_baseline or args.compare:
+        metrics = _print_metrics(metric_rows)
+
+    if args.save_baseline and metrics:
+        # Benchmark Freeze: a baseline is an immutable historical record. Refuse
+        # to overwrite an existing one — new versions add baseline_vX.Y.Z.json,
+        # they never regenerate an old one. Re-baselining silently is how trend
+        # data dies (metrics "improve" because the test set got easier, and no
+        # one can tell real gains from a moved goalpost).
+        if os.path.exists(args.save_baseline):
+            print(f"\nREFUSED: baseline {args.save_baseline} already exists.")
+            print("Baselines are frozen — never overwrite. Save a new versioned "
+                  "file (e.g. baseline_v0.8.1.json) instead.")
+            return 2
+        snap = dict(metrics)
+        import datetime as _dt
+        snap["frozen_at"] = _dt.datetime.now().isoformat(timespec="seconds")
+        try:
+            import json as _j
+            with open(os.path.join(ROOT, ".claude-plugin", "plugin.json")) as f:
+                snap["version"] = _j.load(f).get("version")
+        except Exception:
+            pass
+        # integrity hash over the metric values, so accidental hand-edits are
+        # detectable later (a frozen record that changed is a red flag).
+        import hashlib as _h
+        payload = json.dumps({k: snap[k] for k in sorted(snap)
+                              if k not in ("integrity",)}, sort_keys=True)
+        snap["integrity"] = _h.sha256(payload.encode()).hexdigest()[:16]
+        with open(args.save_baseline, "w", encoding="utf-8") as f:
+            json.dump(snap, f, indent=2)
+        print(f"\nbaseline frozen -> {args.save_baseline} "
+              f"(integrity {snap['integrity']})")
+
+    if args.compare and metrics:
+        try:
+            with open(args.compare, encoding="utf-8") as f:
+                base = json.load(f)
+            print(f"\n===== vs baseline {base.get('version','?')} =====")
+            for k in ("avg_coverage", "mechanism_recall", "vendor_recall",
+                      "avg_confidence", "pass", "false_positive"):
+                old, new = base.get(k), metrics.get(k)
+                if old is None or new is None:
+                    continue
+                delta = new - old
+                arrow = "→" if delta == 0 else ("↑" if delta > 0 else "↓")
+                # for false_positive, up is bad
+                tag = ""
+                if k == "false_positive" and delta > 0:
+                    tag = "  (REGRESSION)"
+                print(f"  {k}: {old} {arrow} {new} ({'+' if delta>=0 else ''}{delta}){tag}")
+        except Exception as e:
+            print(f"compare failed: {e}")
+
     n_fail = sum(fail_by_sev.values())
+    # Release Health Score: severity-weighted, so "1 critical" and "4 major" are
+    # not the same event. Start at 100, deduct per failure by severity.
+    _W = {"critical": 100, "major": 30, "minor": 10}
+    health = 100 - sum(_W[s] * c for s, c in fail_by_sev.items())
+    health = max(0, health)
+    band = ("clean" if health == 100 else "releasable" if health >= 90
+            else "risky" if health >= 60 else "do not release")
     print(f"\n{n_pass} passed, {n_fail} failed "
           f"(critical {fail_by_sev['critical']}, major {fail_by_sev['major']}, "
           f"minor {fail_by_sev['minor']}), {n_skip} skipped")
+    print(f"Release Health Score: {health}/100 ({band})")
     # Release gate: any critical or major failure blocks; minor warns only.
     blocking = fail_by_sev["critical"] + fail_by_sev["major"]
     if blocking:

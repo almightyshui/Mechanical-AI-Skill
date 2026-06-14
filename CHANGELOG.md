@@ -3,6 +3,84 @@
 All notable changes to the Community Edition are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.8.1] - 2026-06-14
+
+Theme: **Benchmark Freeze** — make the baselines from 0.8.0 immutable by
+mechanism, not convention. Honest trend data depends on old baselines still
+meaning what they meant the day they were written; the common failure mode is a
+test set quietly getting easier or re-scored until metrics climb for the wrong
+reason. This release makes that impossible to do by accident.
+
+### Added
+- **Frozen baselines** — `--save-baseline` now refuses to overwrite an existing
+  file (a new version adds `baseline_vX.Y.Z.json`, never regenerates an old one)
+  and stamps each snapshot with `version`, `frozen_at`, and an `integrity` hash
+  over its metric values.
+- **`--verify-baselines`** — recomputes every baseline's integrity hash and flags
+  any hand-edited record as TAMPERED. Intended for CI, so a silently altered
+  historical baseline is caught.
+- `benchmarks/FROZEN.md` documents the three rules (never overwrite, never
+  hand-edit, never re-run history to "correct" old numbers) and why trend
+  integrity matters.
+
+### Notes
+- A baseline is only as meaningful as the corpus it ran against; the
+  authoritative v0.8.x baseline is the one frozen against the full real-file
+  corpus on the maintainer's machine. The repo ships a sandbox-subset baseline as
+  a format example.
+- Next (v0.8.1 line continues into the data work): the Ground Truth Project —
+  maintainer-annotated correct answers for the 19 real assemblies, enabling
+  Precision / Recall / False-Positive-Rate and real Confidence calibration
+  ("the 65 band is actually right X% of the time"). This is the one step that
+  requires the maintainer's engineering judgement and the private corpus.
+
+## [0.8.0] - 2026-06-14
+
+Theme: **Real-World Benchmark Release (foundation)** — the project pivots from
+feature-driven to data-driven development. The most valuable asset is no longer
+the rule library (copyable) but the corpus of real industrial assemblies with
+known-correct answers (not copyable). This release lays the infrastructure to
+turn that corpus into an objective, regressable capability baseline.
+
+### Added — Capability Metrics (indicators before dashboards)
+- `tests/run_cases.py --metrics` aggregates across all run cases and prints the
+  objective baseline: PASS/PARTIAL/BLOCKED mix, mechanism recall, vendor recall,
+  average classification coverage, average confidence, and false-positive count.
+  "How good am I, measured on real files" is now a number, not a feeling — e.g.
+  the current corpus shows ~6% average classification coverage, the honest weak
+  spot that drives the coverage roadmap.
+- **Release Health Score** — failures are severity-weighted (critical −100,
+  major −30, minor −10) into a 0-100 score with a band (clean / releasable /
+  risky / do not release), so "1 critical" and "4 major" are no longer scored
+  the same. Gives a single go/no-go number per run.
+- **Baseline snapshot + `--compare`** — `--save-baseline <path>` writes the
+  metrics (with version) to `benchmarks/`, and `--compare <path>` diffs the
+  current run against a saved baseline, e.g. `avg_coverage: 3 ↑ 6 (+3)`,
+  `mechanism_recall: 50 ↑ 100`. Every future version's gain is quantified
+  against history instead of guessed; a rise in false positives is tagged
+  `(REGRESSION)`. Ships with `benchmarks/baseline_v0.8.0.json`.
+- **Blocked root-cause analytics** — the metrics now bucket every BLOCKED case by
+  cause (geometry-flattened export / hierarchy collapsed / parser / other) and
+  report the distribution, so resource investment can be aimed at the real
+  bottleneck (currently 100% export-side, confirming format/export work outranks
+  parser work).
+
+### Fixed — case-matching reliability (P0 enabler)
+- `_find_step` is now separator-insensitive: `vacuum_gripper`, `vacuum gripper`,
+  and `vacuum-gripper` all match. Previously a hint with `_` never matched a file
+  named with a space, so real cases silently SKIPPed (e.g. vacuum_gripper).
+  Combined with the 0.7.9 exact-stem fix, the harness now reliably locates the
+  right file across the messy separator conventions of real CAD exports — the
+  precondition for fixing the full 19-file corpus into cases.
+
+### Notes
+- Fixing the 19 real assemblies into permanent cases is the data-asset work this
+  release enables; because the STEP files live outside the repo, that step is
+  driven where the files are (run with `--cases-data <corpus> --metrics`).
+- Next (data-driven, reviewer-aligned): 0.8.1 Unknown-Parts tiering + coverage
+  benchmark + confidence calibration; 0.8.2 dashboard/trends; 0.9.0 Mechanism
+  Library V2 (conveyor/scissor-lift/worm-gearbox/gripper — real-file-driven).
+
 ## [0.7.9] - 2026-06-14
 
 Theme: **Harness reliability fix** — the first real-machine run of the Case
