@@ -207,6 +207,43 @@ _CHECKS = ["Assembly Structure", "Part Identity", "BOM Generation",
            "Mechanism Detection", "Vendor Detection"]
 
 
+def confidence_score(dims):
+    """Review Confidence as a transparent four-dimension weighted score (0-100).
+
+    NOT a quality judgement of the design — it scores HOW MUCH OF THE FILE THE
+    SKILL COULD SEE, dimension by dimension, so an engineer reads "Medium (65)"
+    together with the breakdown and knows *which* part is weak (e.g. category
+    coverage low) rather than guessing.
+
+    The product is a STEP-text understanding engine, so Structure carries the
+    most weight: if the assembly structure is gone, nothing else can be trusted.
+
+      Structure   40%   (NAUO present, not flattened, depth sane)
+      Category    25%   (fraction of instances classified)
+      Mechanism   20%   (any mechanism detected, confidence-weighted)
+      Vendor      15%   (fraction of unique parts vendor-matched)
+
+    dims: dict of {structure, category, mechanism, vendor} each 0..100.
+    Returns (score, band, breakdown[]) — breakdown is per-dimension contribution.
+    """
+    weights = [("Structure", "structure", 40),
+               ("Category", "category", 25),
+               ("Mechanism", "mechanism", 20),
+               ("Vendor", "vendor", 15)]
+    breakdown = []
+    score = 0.0
+    for label, key, w in weights:
+        pct = max(0, min(100, dims.get(key, 0)))
+        contrib = pct / 100 * w
+        score += contrib
+        breakdown.append({"dimension": label, "coverage_pct": round(pct),
+                          "weight": w, "contribution": round(contrib)})
+    score = round(score)
+    band = ("High" if score >= 80 else "Medium" if score >= 50
+            else "Low" if score >= 25 else "Very Low")
+    return score, band, breakdown
+
+
 def assessment_status(signals):
     """Derive overall PASS/PARTIAL/BLOCKED + per-check PASS/FAIL/PARTIAL from signals.
 

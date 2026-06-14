@@ -821,6 +821,28 @@ def _category_rules():
     return _CATEGORY_RULES_BUILTIN, None
 
 
+def unclassified_parts(comps):
+    """Return the part names that matched NO category and NO custom series.
+
+    These are the 'unknown parts' — the raw material for the data-driven
+    classification roadmap (frequency-rank them across many files,补 the top N).
+    Returns [{name, qty}] preserving original (decoded) names.
+    """
+    rules, custom = _category_rules()
+    custom_pat = _re.compile(custom["pattern"]) if (custom and custom.get("pattern")) else None
+    unknown = {}
+    for c in comps or []:
+        raw = (c.get("name") or "")
+        name = raw.lower()
+        qty = c.get("qty", 1) or 1
+        if any(_re.search(p, name) for cat, pats in rules for p in pats):
+            continue
+        if custom_pat and custom_pat.match(raw):
+            continue
+        unknown[raw] = unknown.get(raw, 0) + qty
+    return [{"name": k, "qty": v} for k, v in sorted(unknown.items(), key=lambda kv: -kv[1])]
+
+
 def category_summary(inp):
     """Count components by category from part names (Community).
 

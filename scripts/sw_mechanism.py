@@ -117,8 +117,16 @@ def _render_review_md(step_name, summary, bom_items, caveats):
         L.append("## Analysis Quality")
         L.append("")
         L.append(f"- Status: **{st['status']}**")
+        conf = st.get("confidence")
+        if conf:
+            L.append(f"- Review Confidence: **{conf['band']} ({conf['score']}/100)**")
         if st.get("reason"):
             L.append(f"- Reason: {st['reason']}")
+        if conf and conf.get("breakdown"):
+            L.append("- Confidence by dimension:")
+            for d in conf["breakdown"]:
+                L.append(f"  - {d['dimension']}: {d['coverage_pct']}% "
+                         f"(weight {d['weight']} → +{d['contribution']})")
         if st.get("checks"):
             L.append("")
             for name, val in st["checks"].items():
@@ -424,6 +432,33 @@ def _executive_review(task, args):
         export_signals = EQ.assess(eq_bom, decoded_any=eq_decoded_any,
                                    classified_instances=classified)
         status = EQ.assessment_status(export_signals)
+        # --- Review Confidence: four-dimension weighted (Structure-heavy) ---
+        eqids = {s["signal"] for s in export_signals}
+        # Structure: gone if flattened; else full when real NAUO chains exist.
+        if "geometry_only_export" in eqids:
+            d_struct = 0
+        elif "flat_bom_export" in eqids:
+            d_struct = 60
+        else:
+            d_struct = 100
+        # Category: fraction of instances classified.
+        tot_inst = bom.get("total_instances", 0) or 1
+        d_cat = round(100 * (classified or 0) / tot_inst)
+        # Vendor: fraction of unique parts matched to a known vendor.
+        nuniq = bom.get("unique_parts", 0) or 1
+        vmatched = 0
+        if status["status"] != "BLOCKED" and ven.get("status") == "ok":
+            vmatched = sum(v.get("count", 0) for v in ven["results"].get("vendors", []))
+        d_vendor = round(100 * min(vmatched, nuniq) / nuniq)
+        # Mechanism: top detected confidence (0 if none / blocked).
+        d_mech = 0
+        if status["status"] != "BLOCKED" and mech.get("status") == "ok":
+            det = mech["results"].get("detected", [])
+            d_mech = max((m.get("confidence", 0) for m in det), default=0)
+        cscore, cband, cbd = EQ.confidence_score({
+            "structure": d_struct, "category": d_cat,
+            "mechanism": d_mech, "vendor": d_vendor})
+        status["confidence"] = {"score": cscore, "band": cband, "breakdown": cbd}
     except Exception:
         export_signals, status = [], {"status": "PASS", "reason": "",
                                       "checks": {}, "not_assessable": []}
@@ -434,15 +469,23 @@ def _executive_review(task, args):
                 summary["geometry_only_export"] = s["seen"]
     summary["assessment"] = status
 
-    if status["status"] == "BLOCKED":
+    blocked = status["status"] == "BLOCKED"
+    if blocked:
         na = "Not Assessable"
         nr = status["reason"]
         summary["complexity"] = {"level": na, "reason": nr}
         summary["_risk_not_assessable"] = nr
         summary.pop("manufacturing_mix", None)
+        # A BLOCKED file has no usable structure — any mechanism/vendor/category
+        # "detected" here came from unresolved-name noise. Clear them so the body
+        # never contradicts the "Detection: FAIL" verdict at the top.
+        summary.pop("mechanisms", None)
+        summary.pop("vendors", None)
+        summary.pop("categories", None)
+        subsystems = []
 
     # Vendor concentration: how much of the assembly is identifiable commercial brands.
-    if ven.get("status") == "ok":
+    if not blocked and ven.get("status") == "ok":
         vrows = ven["results"].get("vendors", [])
         vendor_parts = sum(v.get("count", 0) for v in vrows)
         summary["vendor_concentration"] = {
@@ -452,23 +495,26 @@ def _executive_review(task, args):
         }
 
     # --- Findings Engine: rule-driven facts (Community). Recommendations are Pro. ---
-    mix = summary.get("manufacturing_mix") or {}
-    vc = summary.get("vendor_concentration") or {}
-    vrows2 = ven["results"].get("vendors", []) if ven.get("status") == "ok" else []
-    top_vendor = vrows2[0].get("vendor") if vrows2 else None
-    vendor_parts2 = sum(v.get("count", 0) for v in vrows2)
-    max_share = round(100 * vrows2[0].get("count", 0) / vendor_parts2) if vendor_parts2 else 0
-    fsignals = {
-        "unique_parts": uniq,
-        "instances": inst,
-        "assembly_depth": depth,
-        "custom_pct": mix.get("custom_pct", 0),
-        "max_vendor_share": max_share,
-        "top_vendor": top_vendor,
-    }
-    fres = free_fea.DISPATCH["findings"]({"signals": fsignals})
-    if fres.get("status") == "ok":
-        summary["findings"] = fres["results"]
+    # On a BLOCKED file the part/instance/depth counts are unreliable, so design
+    # findings derived from them would mislead — skip them entirely.
+    if not blocked:
+        mix = summary.get("manufacturing_mix") or {}
+        vc = summary.get("vendor_concentration") or {}
+        vrows2 = ven["results"].get("vendors", []) if ven.get("status") == "ok" else []
+        top_vendor = vrows2[0].get("vendor") if vrows2 else None
+        vendor_parts2 = sum(v.get("count", 0) for v in vrows2)
+        max_share = round(100 * vrows2[0].get("count", 0) / vendor_parts2) if vendor_parts2 else 0
+        fsignals = {
+            "unique_parts": uniq,
+            "instances": inst,
+            "assembly_depth": depth,
+            "custom_pct": mix.get("custom_pct", 0),
+            "max_vendor_share": max_share,
+            "top_vendor": top_vendor,
+        }
+        fres = free_fea.DISPATCH["findings"]({"signals": fsignals})
+        if fres.get("status") == "ok":
+            summary["findings"] = fres["results"]
 
     # Review Quality Finding — fact/evidence/impact only (no recommendation; Pro).
     # Surfaces when classification coverage is low so the manufacturing-mix /
@@ -555,6 +601,28 @@ def _executive_review(task, args):
         artifacts["summary_md"] = mpath
     except Exception:
         pass
+
+    # Unknown Parts CSV — the data-driven classification roadmap. Lists every
+    # part name that matched no category/series, frequency-first, with the source
+    # file. Run it across many assemblies and the top rows ARE the next rules to
+    # add. Skipped for BLOCKED files (no usable names). UTF-8 BOM so Excel opens
+    # CJK/Korean/Turkish names correctly.
+    if not blocked:
+        try:
+            import csv as _csv
+            unknown = free_fea.unclassified_parts(components)
+            if unknown:
+                cpath = os.path.join(out_dir, "unknown_parts.csv")
+                with open(cpath, "w", encoding="utf-8-sig", newline="") as f:
+                    w = _csv.writer(f)
+                    w.writerow(["part_name", "qty", "source_file"])
+                    src = os.path.basename(path)
+                    for u in unknown:
+                        w.writerow([u["name"], u["qty"], src])
+                artifacts["unknown_parts_csv"] = cpath
+                summary["unknown_parts_count"] = len(unknown)
+        except Exception:
+            pass
 
     return C.write(args.out, C.result("ok", "0.2", "review_summary",
                    results=summary, artifacts=artifacts, caveats=caveats))

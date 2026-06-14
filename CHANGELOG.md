@@ -3,6 +3,44 @@
 All notable changes to the Community Edition are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.7.6] - 2026-06-14
+
+Theme: **Review Trustworthiness** — a numeric, dimension-by-dimension answer to
+"how much of this file could the skill actually see?", plus the data-mining
+side-product that turns every run into classification-roadmap input. Also fixes
+a P0 honesty bug surfaced by the 19-file real test batch.
+
+### Fixed (P0)
+- **BLOCKED consistency**: a geometry-only / flattened export was correctly
+  marked `Mechanism/Vendor Detection: FAIL` at the top, yet still printed
+  `Primary: Robot Arm`, vendors, categories, and design findings below — pulled
+  from unresolved-name noise (a 3D-printed F1 car was reported as a "Robot Arm").
+  A BLOCKED file now emits **no** mechanism, vendor, category, or design-finding
+  content; the body can no longer contradict the verdict. This is the core
+  "didn't see it ⇒ don't report it" principle, enforced end to end.
+
+### Added
+- **Review Confidence (0-100)** — a transparent four-dimension weighted score in
+  the Analysis Quality section, Structure-weighted because the product is a
+  STEP-text understanding engine:
+    Structure 40% · Category 25% · Mechanism 20% · Vendor 15%.
+  Each dimension's coverage and contribution is shown, so "Medium (60)" comes
+  with *why* — e.g. structure 100%/+40 but category 17%/+4. Bands: High ≥80,
+  Medium ≥50, Low ≥25, Very Low <25. Validated: belt conveyor → Medium (60),
+  flattened NX → Very Low (0), a well-named robot cell → High range. The score
+  tells an engineer "data incomplete," never "machine simple."
+- **Unknown Parts CSV** (`unknown_parts.csv`, written next to the report): every
+  part name that matched no category and no custom series, frequency-first, with
+  the source file. Run across many assemblies, the top rows *are* the next rules
+  to add — a fully data-driven classification roadmap instead of guesswork.
+  UTF-8 BOM so Excel opens CJK / Korean / Turkish names correctly. Skipped for
+  BLOCKED files (no usable names). `unknown_parts_count` added to the summary.
+
+### Notes
+- Confidence dimensions are computed from data already in the report (NAUO
+  presence, classification coverage, top mechanism confidence, vendor match
+  fraction) — no new inference, nothing invented.
+
 ## [0.7.5] - 2026-06-14
 
 Theme: **Analysis Quality Review** — the skill now states, up front, whether a
