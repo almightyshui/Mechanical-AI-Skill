@@ -324,7 +324,10 @@ def main():
     case_names = sorted(d for d in os.listdir(CASES_DIR)
                         if os.path.isdir(os.path.join(CASES_DIR, d)))
     n_pass = n_skip = 0
+    n_xfail = n_xpass = 0
     fail_by_sev = {"critical": 0, "major": 0, "minor": 0}
+    xpass_cases = []    # known_issue cases that unexpectedly PASSed -> human review
+    bad_known_ref = []  # known_issue pointing at a missing finding -> invalid
     metric_rows = []
     for name in case_names:
         spec_path = os.path.join(CASES_DIR, name, "expected.json")
@@ -350,14 +353,39 @@ def main():
         except Exception as e:
             result, fails = {}, [f"runner error: {e}"]
         metric_rows.append((name, sev, result, fails, spec))
+
+        # known_issue: a SINGLE finding id marking a CONFIRMED, DOCUMENTED defect
+        # with its own fix plan -- NOT "we don't want to fix this". To stop xfail
+        # becoming a free pass, the referenced findings/<id>.md MUST exist, else
+        # the annotation is rejected and the case is a normal FAIL.
+        known = spec.get("known_issue")
+        known_ok = bool(known) and os.path.exists(
+            os.path.join(ROOT, "findings", str(known) + ".md"))
+        if known and not known_ok:
+            bad_known_ref.append((name, known))
+
         if fails:
-            print(f"FAIL  [{sev:^8}] {name}")
-            for fl in fails:
-                print(f"        - {fl}")
-            fail_by_sev[sev] = fail_by_sev.get(sev, 0) + 1
+            if known_ok:
+                print(f"XFAIL [{sev:^8}] {name}  (known: {known})")
+                for fl in fails:
+                    print(f"        - {fl}")
+                n_xfail += 1
+            else:
+                tag = (f"  !! known_issue '{known}' -> findings/{known}.md missing;"
+                       f" annotation rejected, counted as FAIL") if known else ""
+                print(f"FAIL  [{sev:^8}] {name}{tag}")
+                for fl in fails:
+                    print(f"        - {fl}")
+                fail_by_sev[sev] = fail_by_sev.get(sev, 0) + 1
         else:
-            print(f"PASS  [{sev:^8}] {name}")
-            n_pass += 1
+            if known_ok:
+                print(f"XPASS [{sev:^8}] {name}  (known: {known}) "
+                      f"-- known issue no longer reproduces; review & clear")
+                xpass_cases.append((name, known))
+                n_xpass += 1
+            else:
+                print(f"PASS  [{sev:^8}] {name}")
+                n_pass += 1
 
     metrics = None
     if args.metrics or args.save_baseline or args.compare:
@@ -372,7 +400,7 @@ def main():
         if os.path.exists(args.save_baseline):
             print(f"\nREFUSED: baseline {args.save_baseline} already exists.")
             print("Baselines are frozen — never overwrite. Save a new versioned "
-                  "file (e.g. baseline_v0.8.1.json) instead.")
+                  "file (e.g. baseline_vX.Y.Z.json) instead.")
             return 2
         snap = dict(metrics)
         import datetime as _dt
@@ -422,14 +450,37 @@ def main():
     health = max(0, health)
     band = ("clean" if health == 100 else "releasable" if health >= 90
             else "risky" if health >= 60 else "do not release")
-    print(f"\n{n_pass} passed, {n_fail} failed "
-          f"(critical {fail_by_sev['critical']}, major {fail_by_sev['major']}, "
-          f"minor {fail_by_sev['minor']}), {n_skip} skipped")
+    parts = [f"{n_pass} passed", f"{n_fail} failed "
+             f"(critical {fail_by_sev['critical']}, major {fail_by_sev['major']}, "
+             f"minor {fail_by_sev['minor']})"]
+    if n_xfail:
+        parts.append(f"{n_xfail} xfail")
+    if n_xpass:
+        parts.append(f"{n_xpass} xpass")
+    parts.append(f"{n_skip} skipped")
+    print("\n" + ", ".join(parts))
     print(f"Release Health Score: {health}/100 ({band})")
+    if n_xfail:
+        print(f"  ({n_xfail} known issue(s) tracked as XFAIL "
+              f"-- see findings/, not counted against health)")
+    if bad_known_ref:
+        print("\nINVALID known_issue annotation(s) -- finding file missing:")
+        for nm, kid in bad_known_ref:
+            print(f"  {nm}: known_issue '{kid}' -> findings/{kid}.md not found")
+    if xpass_cases:
+        print("\nXPASS -- known issue(s) no longer reproduce; confirm & clear:")
+        for nm, kid in xpass_cases:
+            print(f"  {nm}: known_issue '{kid}' expected to fail but PASSED")
     # Release gate: any critical or major failure blocks; minor warns only.
     blocking = fail_by_sev["critical"] + fail_by_sev["major"]
     if blocking:
         print(f"RELEASE BLOCKED: {blocking} critical/major failure(s)")
+        return 1
+    if bad_known_ref:
+        print(f"RELEASE BLOCKED: {len(bad_known_ref)} invalid known_issue reference(s)")
+        return 1
+    if xpass_cases:
+        print(f"REVIEW REQUIRED: {len(xpass_cases)} XPASS -- known issue may be resolved")
         return 1
     if fail_by_sev["minor"]:
         print(f"WARNING: {fail_by_sev['minor']} minor failure(s) — release allowed")

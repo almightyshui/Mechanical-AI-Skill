@@ -435,7 +435,7 @@ def _executive_review(task, args):
         # --- Review Confidence: four-dimension weighted (Structure-heavy) ---
         eqids = {s["signal"] for s in export_signals}
         # Structure: gone if flattened; else full when real NAUO chains exist.
-        if "geometry_only_export" in eqids:
+        if "geometry_only_export" in eqids or "parser_inconsistency" in eqids:
             d_struct = 0
         elif "flat_bom_export" in eqids:
             d_struct = 60

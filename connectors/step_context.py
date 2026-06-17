@@ -15,6 +15,18 @@ import zipfile
 import tempfile
 
 
+# A STEP entity parameter slot that we only need to *skip over* (we don't
+# read its value, we just need to land on the FIRST #ref after it). It may be a
+# quoted string OR the ISO-10303 undefined token '$'. Many real CAD exports write
+# the PRODUCT_DEFINITION_FORMATION 2nd arg as a bare $, which the old hardcoded
+# '[^']*' could never match -> PDF chain broke -> unique_parts collapsed to 0.
+# Factored out so a future placeholder (e.g. '*') is a one-line change.
+# NOTE: we intentionally do NOT include '#ref' here — the slots before the target
+# #ref are id/description fields, never refs; widening to refs could swallow the
+# product reference itself.
+STEP_TOKEN = r"(?:'[^']*'|\$)"
+
+
 # Cache: original zip path -> resolved STEP path inside extracted temp dir.
 # A single zip is unpacked once and reused across all 7 capability calls.
 _ZIP_CACHE = {}
@@ -335,7 +347,7 @@ def _build_graph(text):
     pdf_to_product = {}
     for m in re.finditer(
             r"#(\d+)\s*=\s*PRODUCT_DEFINITION_FORMATION(?:_WITH_SPECIFIED_SOURCE)?\s*"
-            r"\(\s*'[^']*'\s*,\s*'[^']*'\s*,\s*#(\d+)", text):
+            rf"\(\s*{STEP_TOKEN}\s*,\s*{STEP_TOKEN}\s*,\s*#(\d+)", text):
         prod = ent_product.get(m.group(2))
         if prod:
             pdf_to_product[m.group(1)] = prod
@@ -344,7 +356,7 @@ def _build_graph(text):
     # PRODUCT_DEFINITION ( 'id','desc', #formation, #context ) — first #ref = formation.
     pd_to_product = {}
     for m in re.finditer(
-            r"#(\d+)\s*=\s*PRODUCT_DEFINITION\s*\(\s*'[^']*'\s*,\s*'[^']*'\s*,\s*#(\d+)", text):
+            rf"#(\d+)\s*=\s*PRODUCT_DEFINITION\s*\(\s*{STEP_TOKEN}\s*,\s*{STEP_TOKEN}\s*,\s*#(\d+)", text):
         prod = pdf_to_product.get(m.group(2))
         if prod:
             pd_to_product[m.group(1)] = prod

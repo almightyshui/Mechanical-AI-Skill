@@ -368,6 +368,32 @@ _MECH_RULES = [
 # composite layer below — same discipline as Robot Arm needing axis1/axis2, not "robot".
 
 
+# Toy/construction-kit part names (LEGO/Technic etc.) carry mechanism
+# keywords as SHAPE/SPEC descriptors, not functional parts: 'Gear x8' is a brick
+# spec, not a gear train; 'Plate Link 4x1' is a connector plate, not a robot link.
+# Such names must NOT count as mechanism evidence. The patterns below deliberately
+# EXCLUDE over-broad candidates that could match real parts: bare 'link' (matches
+# real LINK.ANGLE/LINK.BAR names) and bare 'x\d+' (could hit 'bracket x2' etc).
+# Only structurally toy-semantic patterns are used. Extend here for other kits
+# (Meccano/Fischertechnik) without touching mechanism rules.
+_TOY_NAME_PATTERNS = [
+    r"\btechnic\b",          # 'block 10x1 technic'
+    r"\bblock\s*\d+x\d+",    # 'block 10x1', 'C block 2x1'
+    r"\bplate\b.*\d+x\d+",   # 'plate 2x2', 'Plate Link 4x1'
+    r"\bpeg\b",              # 'Peg 2x Black', 'Axle Peg 2x'
+    r"\baxel\b",             # LEGO misspelling of axle: 'Axel x10'
+    r"\bgear\s*x\d+",        # 'Gear x8' (brick spec, not a gear type like bevel/spur)
+    r"\blink\s*\d+x",        # 'Plate Link 4x1', 'Axle Link 4x' (link + brick spec)
+    r"\bspacer\s*x\d+",      # 'Spacer x1 Grey'
+]
+
+
+def _is_toy_name(name_lower):
+    """True if a (lowercased) part name looks like a toy/construction-kit brick,
+    whose mechanism keywords are shape/spec descriptors, not functional parts."""
+    return any(_re.search(p, name_lower) for p in _TOY_NAME_PATTERNS)
+
+
 def mechanism_detect(inp):
     """Identify the mechanism TYPE from part names + standard parts (Community).
 
@@ -391,9 +417,15 @@ def mechanism_detect(inp):
     names = [(c.get("name") or "").lower() for c in comps]
 
     # --- layer 1: single-part type rules ---
+    # Toy/kit brick names are excluded from mechanism evidence — their
+    # gear/link/etc. keywords are shape specs, not functional parts (see
+    # _TOY_NAME_PATTERNS). Filtering at evidence-collection keeps
+    # the mechanism rule definitions and confidence formula untouched; it only
+    # changes WHICH part names are allowed to count as evidence.
     detected = []
     for mech, patterns in _MECH_RULES:
-        hits = [n for n in names if any(_re.search(p, n) for p in patterns)]
+        hits = [n for n in names
+                if any(_re.search(p, n) for p in patterns) and not _is_toy_name(n)]
         if hits:
             conf = min(95, 40 + 12 * len(hits))
             detected.append({"mechanism": mech, "confidence": conf,

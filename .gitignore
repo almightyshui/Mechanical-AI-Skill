@@ -1,8 +1,10 @@
+benchmarks/benchmark_*.json
+benchmarks/history.jsonl
+gt_jsons/
 __pycache__/
 *.pyc
-*.skill
-report.pdf
-report.html
-*.swp
-result.json
-run/
+candidate_cases/
+*.bak
+mechanism_audit.json
+mechanism_audit.tsv
+finding008_stats.json

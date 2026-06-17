@@ -44,6 +44,22 @@ def geometry_only_export(bom):
     parts = bom.get("unique_parts", 0)
     solids = bom.get("solid_bodies", 0)
     if parts <= _FLAT_PARTS_MAX and solids >= _FLAT_SOLID_MIN:
+        ti = bom.get("total_instances", 0) or 0
+        if ti > 1:
+            return {
+                "signal": "parser_inconsistency",
+                "severity": "warn",
+                "seen": {"products": parts, "total_instances": ti,
+                         "solid_bodies": solids},
+                "not_seen": ["resolved BOM (unique_parts=0 despite "
+                             + str(ti) + " assembly instances)"],
+                "cannot_judge": ["part count", "BOM", "mechanism", "vendor mix",
+                                 "complexity", "risk"],
+                "message": ("Parser inconsistency: " + str(ti) + " assembly "
+                            "instances present (structure exists) but BOM resolved "
+                            "to " + str(parts) + " parts. Conflicting parser signals "
+                            "- cannot assess. NOT a geometry-only export."),
+            }
         return {
             "signal": "geometry_only_export",
             "severity": "warn",
@@ -199,7 +215,7 @@ def assess(bom, decoded_any=False, classified_instances=None):
 # BLOCKED — a structural signal removes the basis for review entirely
 #           (geometry_only_export / flat dump) — part/BOM/mechanism/risk are
 #           Not Assessable, and the report must say so instead of printing Low/100.
-_BLOCKING = {"geometry_only_export"}
+_BLOCKING = {"geometry_only_export", "parser_inconsistency"}
 _PARTIAL = {"flat_bom_export", "missing_names", "unknown_part_ratio"}
 
 # Per-check status for the Analysis Quality table.
@@ -256,7 +272,11 @@ def assessment_status(signals):
     not_assessable = []
     if ids & _BLOCKING:
         status = "BLOCKED"
-        reason = "Assembly structure not preserved on export"
+        if "parser_inconsistency" in ids:
+            reason = ("conflicting parser signals: structure present "
+                      "(total_instances>1) but BOM empty - cannot assess")
+        else:
+            reason = "Assembly structure not preserved on export"
         for c in _CHECKS:
             checks[c] = "FAIL"
         not_assessable = ["complexity", "risk", "manufacturing_mix",
